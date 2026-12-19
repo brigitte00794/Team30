@@ -78,6 +78,42 @@ CONVERSIONS = {
 }
 
 
+# Vues unifiées Paris + Lyon (DON-2.1 à DON-2.3) : toutes les décisions lisent ces vues.
+# Paris = agence de Gennevilliers (Sellsy, Sage, application) ; Lyon = agence de Vénissieux (EBP, bons papier).
+# Le vocabulaire lyonnais (DEP, RETOUR, « piece a commander »…) est ramené à celui de Paris.
+VUES = [
+    """CREATE VIEW clients AS
+       SELECT id_client AS ref, raison_sociale AS nom, nullif(trim(enseigne_groupe), '') AS enseigne, ville,
+              'Gennevilliers' AS agence, replace(siret, ' ', '') AS siret_normalise
+       FROM clients_idf
+       UNION ALL
+       SELECT "Code", "Nom", NULL, "Ville", 'Vénissieux', replace("Siret", ' ', '')
+       FROM clients_lyon""",
+    """CREATE VIEW interventions AS
+       SELECT intervention_id AS id, 'Gennevilliers' AS agence, CAST(debut_intervention AS DATE) AS date,
+              client_ref, nullif(trim(equipement_id), '') AS equipement_id, NULL AS materiel_texte, type,
+              nullif(trim(resultat), '') AS resultat, statut,
+              TRY_CAST(duree_sur_site_min AS INTEGER) AS duree_sur_site_min, technicien, compte_rendu AS texte
+       FROM interventions_idf
+       UNION ALL
+       SELECT "N° bon", 'Vénissieux', date_interv, "Code client", NULL, "Matériel",
+              CASE "Type" WHEN 'DEP' THEN 'depannage' WHEN 'RETOUR' THEN 'revisite'
+                          WHEN 'CTRL FLUIDE' THEN 'controle_etancheite' WHEN 'PREV' THEN 'preventive'
+                          WHEN 'INSTAL' THEN 'installation' WHEN 'VISITE' THEN 'visite_devis' END,
+              replace(nullif(trim("Résultat"), ''), ' ', '_'), replace(lower("Etat"), ' ', '_'),
+              CAST(duree_min AS INTEGER), "Tech", "Observations"
+       FROM interventions_lyon""",
+    """CREATE VIEW factures AS
+       SELECT numero, 'Gennevilliers' AS agence, CAST(date_facture AS DATE) AS date, client_ref,
+              nullif(trim(intervention_id), '') AS intervention_id, nature, montant_ht_cents
+       FROM factures_idf
+       UNION ALL
+       SELECT "N° pièce", 'Vénissieux', date_facture, "Code client", nullif(trim("Réf. bon"), ''),
+              lower("Nature"), total_ht_cents
+       FROM factures_lyon""",
+]
+
+
 def charger(dossier: Path = DOSSIER_DONNEES) -> duckdb.DuckDBPyConnection:
     """Charge les fichiers dans une base DuckDB en mémoire et renvoie la connexion."""
     con = duckdb.connect(":memory:")
@@ -93,4 +129,6 @@ def charger(dossier: Path = DOSSIER_DONNEES) -> duckdb.DuckDBPyConnection:
     for table, colonnes in CONVERSIONS.items():
         ajouts = ", ".join(f"{expr} AS {nom}" for nom, expr in colonnes.items())
         con.execute(f"CREATE OR REPLACE TABLE {table} AS SELECT *, {ajouts} FROM {table}")
+    for vue in VUES:
+        con.execute(vue)
     return con

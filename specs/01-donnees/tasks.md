@@ -4,7 +4,7 @@
   - Test : `test_donnees.py` (comptes de lignes, `1 140,00` → 114000, `0h34` → 34)
   - _Exigences : DON-1.1, DON-1.2, DON-1.3_
   - 30 min · S · P1
-- [ ] 2.1 Vues `clients`, `interventions`, `factures` unifiées
+- [x] 2.1 Vues `clients`, `interventions`, `factures` unifiées
   - _Exigences : DON-2.1, DON-2.2, DON-2.3_
   - 25 min · S · P1
 - [ ] 2.2 `contrat_actif()` et `technicien()` (initiales + site)
