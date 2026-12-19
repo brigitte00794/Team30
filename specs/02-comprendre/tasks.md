@@ -1,6 +1,6 @@
 # Tâches — 02 Comprendre
 
-- [ ] 1.1 `llm.py` : client Meta, sortie JSON, validation Pydantic, une relance, comptage du budget
+- [x] 1.1 `llm.py` : client Meta, sortie JSON, validation Pydantic, une relance, comptage du budget
   - _Exigences : CMP-1.4, CMP-1.5_
   - 20 min · S · P1
 - [ ] 1.2 `comprendre.py` : invite système, citations obligatoires, champs sans citation vidés

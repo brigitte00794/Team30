@@ -13,7 +13,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 
-from . import donnees
+from . import donnees, llm
 from .config import reglages
 
 journal = logging.getLogger("dicte")
@@ -47,8 +47,8 @@ app = FastAPI(title="Dicte", version=VERSION, lifespan=demarrage)
 
 
 def mode_modele() -> str:
-    """« modele » si une clé est configurée, sinon « regles » (bascule SOC-2.3)."""
-    return "modele" if reglages().model_api_key else "regles"
+    """« regles » si pas de clé, budget atteint ou API en panne ; sinon « modele » (SOC-2.3)."""
+    return llm.mode()
 
 
 @app.get("/api/health")

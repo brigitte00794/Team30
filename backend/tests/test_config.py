@@ -32,3 +32,13 @@ def test_aucun_secret_dans_le_depot():
         if chemin.suffix in {".py", ".md", ".json", ".toml", ".txt", ".example", ".ts", ".tsx", ".mjs", ".yml", ".yaml", ""}:
             texte = chemin.read_text(encoding="utf-8", errors="ignore")
             assert not motif.search(texte), f"Secret possible dans {nom}"
+
+
+def test_variable_vide_garde_la_valeur_par_defaut(monkeypatch):
+    # Recopier .env.example tel quel dans Railway ne doit pas empêcher le démarrage.
+    monkeypatch.setenv("DICTE_PRIX_ENTREE_USD_MJETONS", "")
+    monkeypatch.setenv("DICTE_BUDGET_USD", "")
+    config.reglages.cache_clear()
+    r = config.reglages()
+    assert r.dicte_prix_entree_usd_mjetons == 0 and r.dicte_budget_usd == 20
+    config.reglages.cache_clear()
