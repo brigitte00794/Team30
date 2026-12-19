@@ -42,3 +42,9 @@ def test_variable_vide_garde_la_valeur_par_defaut(monkeypatch):
     r = config.reglages()
     assert r.dicte_prix_entree_usd_mjetons == 0 and r.dicte_budget_usd == 20
     config.reglages.cache_clear()
+
+
+def test_numpy_dans_les_dependances_de_l_image():
+    # DuckDB a besoin de numpy pour create_function ; sans lui, le chargement des données échoue sur Railway.
+    exigences = (RACINE / "backend" / "requirements.txt").read_text(encoding="utf-8")
+    assert re.search(r"^numpy==", exigences, re.M)
