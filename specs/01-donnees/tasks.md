@@ -1,6 +1,6 @@
 # Tâches — 01 Données
 
-- [ ] 1.1 `charger()` : les 15 fichiers dans DuckDB, formats lyonnais, centimes
+- [x] 1.1 `charger()` : les 15 fichiers dans DuckDB, formats lyonnais, centimes
   - Test : `test_donnees.py` (comptes de lignes, `1 140,00` → 114000, `0h34` → 34)
   - _Exigences : DON-1.1, DON-1.2, DON-1.3_
   - 30 min · S · P1
