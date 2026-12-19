@@ -1,74 +1,149 @@
-# Kaoly Hackathon — Paris 2026
+# Dicte: one voice note, every decision
 
-> **⭐ Star this repo & clone it right now to get started:**
-> ```bash
-> git clone https://github.com/abhinxx/kaoly-hackathon-2026.git
-> cd kaoly-hackathon-2026
-> ```
-> **Please star this repository** so it stays pinned at the top of your GitHub, then **clone or fork it** as your team's workspace. All instructions, AI agent skills, English memos/interviews, and the full Brévane dataset (`data/`) are included right inside.
+> **A fridge technician says what he did. Dicte prepares the invoice, the warranty claim and the next visit. People only decide the doubtful cases.**
 
-> **Don't patch Brévane. Build Brévane 2.0.**
->
-> One messy 150-person French refrigeration company. Two years of operational chaos + a live upcoming schedule (Dec 1–5). Teams of 2 build from **`10:00` to `17:30 GMT+1`** to rebuild how a traditional European SMB runs, service for service.
-
-> **The Human North Star:** *"Picture a French technician who does not speak English and barely uses a computer, driving a van to fix commercial fridges. How do you build Version 2 of this company specifically for them?"*
-
----
-
-## Step-by-Step Reading Order (Start Here)
-
-New to Kaoly and Brévane? Follow this exact order from top to bottom (takes under 5 minutes):
-
-| Step | Open This File | What You Will Learn |
-|---:|---|---|
-| **1** | [`docs/01-context-and-mission.md`](./docs/01-context-and-mission.md) | Who Kaoly is, Brévane's Paris vs. Lyon split, and the court safeguard rule (**no hiring, no firing**). |
-| **2** | [`docs/02-what-you-can-build.md`](./docs/02-what-you-can-build.md) | **No tracks, no boxes.** Build anything for Brévane 2.0 or Kaoly; live external APIs are unlocked. |
-| **3** | [`data/context-en/documents/procedure_sauvegarde_2026-10.md`](./data/context-en/documents/procedure_sauvegarde_2026-10.md) | Read the English company memos & 15 staff interviews in [`data/context-en/`](./data/context-en/) first (zero French barrier). |
-| **4** | [`docs/03-data-room-guide.md`](./docs/03-data-room-guide.md) & [`data/SCHEMA.json`](./data/SCHEMA.json) | Exact map of all 20 raw French CSV/JSONL files, delimiters, French-to-English columns, and join keys. |
-| **5** | [`docs/04-rules-and-submission.md`](./docs/04-rules-and-submission.md) | Hard **online deployment rule (no localhost!)**, 5 BuilderBase submission items, and AI Orchestration Chart rules. |
-| **6** | [`docs/05-judging-and-scoring.md`](./docs/05-judging-and-scoring.md) & [`docs/06-resources-and-logistics.md`](./docs/06-resources-and-logistics.md) | How the AI verifier + human judges grade (`35 / 30 / 25 / 10`), schedule, prizes, and cloud hosting tips. |
-
----
-
-## What Each Folder Contains
-
-| Path | What Is Inside |
+| Field | Details |
 |---|---|
-| [`docs/`](./docs/01-context-and-mission.md) | 6 short English onboarding guides (`01` to `06`). |
-| [`data/`](./data/README.md) | **Hybrid Data Room:** 20 raw French CSV & JSONL company exports (incl. active Dec 1–5 schedule) + machine-readable [`data/SCHEMA.json`](./data/SCHEMA.json) + full English copies of all 13 memos & 15 interviews in `data/context-en/`. |
-| [`.agents/skills/`](./.agents/skills/brevane-domain-primer/SKILL.md) | 4 plug-and-play `SKILL.md` packs for AI coding agents (`brevane-domain-primer`, `brevane-data-explorer`, `cloud-deploy-fast`, `hackathon-demo-craft`). |
-| [`examples/load_data.py`](./examples/load_data.py) | Working zero-spoiler Python loader that handles Paris `,` CSVs, Lyon `;` + UTF-8 BOM CSVs, French comma decimals, and JSONL streams cleanly. |
-| [`scripts/check_submission.py`](./scripts/check_submission.py) | Pre-17:30 self-check verifying your hosted URL is live (not localhost) and your `README.md` has every required link & diagram. |
-| [`templates/`](./templates/CASE-STUDY-TEMPLATE.md) | Copy-and-fill submission `README.md` template + AI Agent Orchestration Chart examples. |
+| **Team Name** | Team 30 |
+| **Builders (2)** | Brigitte, product and frontend ([@brigitte00794](https://github.com/brigitte00794)) · Stéphane, backend and rules ([@Steph125](https://github.com/Steph125)) |
+| **Live App URL** | **[team30-alpha.vercel.app](https://team30-alpha.vercel.app)** |
+| **Demo Link** | **[Interactive walkthrough in the live app](https://team30-alpha.vercel.app/tech)**, steps in section 3 |
+| **AI Orchestration Chart** | [Section 5](#5-how-we-built-it-with-ai) · [PNG](./assets/ai-orchestration.png) |
+
+> **Judge access:** no login, no setup. Tap **EN** at the top right for English. What the technician says stays in French, because it is the evidence.
 
 ---
 
-## Fast AI Coding Agent Guide (Claude Code · Cursor · Codex · Antigravity)
+## 1. The problem, and who it is for
 
-This repository is built so your coding agent catches on in **under 30 seconds** right after `git clone`:
+**Our user is a Lyon technician.** He fixes commercial fridges, fills in a paper slip, and barely uses a computer. Somebody in the office then has to read the slip, find the customer, check the contract, price the job and remember the warranty.
 
-1. **Auto-loaded instructions:** [`AGENTS.md`](./AGENTS.md) and [`CLAUDE.md`](./CLAUDE.md) sit right in the repo root, and all 4 skills live in `.agents/skills/`.
-2. **Optional 1-command mirror** (if your harness looks inside `.claude/skills/` or `.gemini/skills/`):
-   ```bash
-   mkdir -p .claude/skills .gemini/skills && cp -R .agents/skills/* .claude/skills/ && cp -R .agents/skills/* .gemini/skills/
-   ```
-3. **First command to give your agent:**
-   > *"Read `AGENTS.md` and `data/SCHEMA.json`, run `python3 examples/load_data.py` to verify data loading, skim `data/context-en/`, and help us pick one high-leverage Brévane 2.0 product we can deploy live to the cloud within Hour 2."*
+**What we found in Brévane's files**
 
----
+| Finding | Where it comes from |
+|---|---|
+| About 1 in 11 out-of-contract repairs in Lyon was never invoiced. | `interventions_lyon.csv`, `factures_lyon_ebp.csv` |
+| Our estimate of work done but never invoiced: about **€278k excl. VAT over two years**, both branches. | Interventions, invoices, contracts, price list |
+| **155 parts** replaced under warranty with no claim on file: about **€37k**. | `pieces_utilisees.csv`, `garanties_constructeur.csv`, warranty memo |
+| **34 %** of repairs need a return visit, in Lyon and in Paris alike. | Interventions, both branches |
 
-## Event Snapshot & 5 Submission Items (Submission Closes at `17:30 GMT+1`)
+**The trap we nearly fell into.** A quick join says that 26 to 30 % of Lyon jobs were never invoiced. That is wrong: 1,721 Lyon invoices carry no job number. We matched 1,652 of them by exact amount before counting anything.
 
-- **When & Where:** Saturday, **19 December 2026** · `09:00–21:00 GMT+1` (Build: `10:00–17:30`) · **Albert School**, 18 Rue de Paradis, 75010 Paris ([Luma](https://luma.com/2iwa7ioo))
-- **Format & Prizes:** Teams of 2 · 1 Open Arena · **1st:** Flights to San Francisco (team) · **2nd:** Mac mini each · **3rd:** €300 cash each
-- **Hard Rule #1 (Online Only):** Judges never clone repos to run `npm run dev` or local Python servers. **Localhost-only apps are disqualified.**
-- **Submit 5 items on [BuilderBase](https://builderbase.com/event/kaoly-hackathon) before `17:30 GMT+1`:**
-  1. **Team Name**
-  2. **Public GitHub Repo URL** (your fork/repo with live URL, demo link, and chart in `README.md`)
-  3. **Live Frontend / Hosted App URL** (1-click testable online, no login wall)
-  4. **Demo Link** (any format: screen video, AI video, screenshots, slides, or interactive walkthrough)
-  5. **AI Agent Orchestration Chart** (visual Mermaid/SVG/PNG showing how you researched, built, and orchestrated AI — uploaded on BuilderBase + embedded in GitHub)
+**Why another dashboard would fail.** Brévane's management does not want one more tool that nobody opens. So Dicte asks the technician for one thing he already does: say what happened.
 
 ---
 
-*100% synthetic data: Brévane Froid & Cuisine and every person, company, SIRET, phone number, and email inside `data/` are fictional. Never contact anyone listed in the data.*
+## 2. What we built
+
+1. **Speak.** The technician dictates on his phone, in everyday French. He can also type.
+2. **Complete.** If something is missing, Dicte asks one question at a time: which customer, what work, how long, is it fixed. A simple "bonjour" never creates an invoice.
+3. **Check.** "Here is what I understood": he reads it, or listens to it, then says yes or corrects it.
+4. **Decide.** Code, not AI, prepares each decision, and every invoice line quotes the clause behind it.
+5. **Approve.** Clear cases are done. Doubtful ones wait in the back office, which approves, corrects or refuses in one click.
+
+| Decision | What Dicte prepares |
+|---|---|
+| Invoice | Travel, labour and parts, according to the customer's contract |
+| Manufacturer warranty | Amount to claim, deadline, draft claim |
+| Part and return visit | Part to order, return visit to plan, travel not billed twice |
+| Refrigerant leak check | Mandatory check, computed from the charge on the nameplate |
+| Replacement quote | Draft request, with prices left empty for the sales team |
+| Customer message | A draft, never sent |
+
+![How a voice note becomes decisions](./assets/product-flow.png)
+
+---
+
+## 3. Test it in 60 seconds
+
+1. Open **[team30-alpha.vercel.app/tech](https://team30-alpha.vercel.app/tech)** and tap **EN**.
+2. Pick any **Lyon** technician, then **Another job**.
+3. Tap the first example, or tap the microphone and read it aloud. You should see an invoice of **€555.59 excl. VAT**: €69 travel, €129 labour, €357.59 part.
+4. Go back and try the two others: a **Premium** customer (nothing to invoice) and a **missing part** (€86, part to order).
+5. Tap **Yes**, then **See in the back office**, and approve.
+
+The examples are only sentences. The customer, the machine, the contract and the amounts are looked up and calculated live from Brévane's files. Edit a sentence and the result changes.
+
+---
+
+## 4. Business value
+
+**For Brévane, with the same 150 people**
+- Money that was earned gets invoiced, and warranty deadlines stop being missed.
+- The office stops retyping slips and only handles exceptions.
+- Technicians with limited written French can do the whole job by voice.
+
+**Beyond Brévane.** Plumbers, lift engineers, heating and medical-equipment technicians all work the same way: the job is done on site and the money is lost on paper. A new company needs its own price list, contracts and customer file. The flow stays the same.
+
+---
+
+## 5. How we built it with AI
+
+```mermaid
+flowchart TB
+    subgraph P1["1 · Discover"]
+        direction LR
+        RAW["<b>Brévane data room</b><br/>CSV + JSONL exports,<br/>memos, interviews"] --> A1["<b>Claude profiles the data</b><br/>two date formats, missing<br/>job numbers, duplicates"]
+        RAW --> A2["<b>Claude reads the memos</b><br/>what people say vs<br/>what the files show"]
+    end
+    subgraph P2["2 · Decide"]
+        direction LR
+        H["<b>Brigitte + Stéphane</b><br/>one user: the technician.<br/>one rule: AI reads, code<br/>calculates, people decide"] --> SPEC["<b>Short specs +<br/>one API contract</b><br/>specs/CONTRAT-API.md"]
+    end
+    subgraph P3["3 · Build in parallel"]
+        direction LR
+        B1["<b>Stéphane + Claude</b><br/>FastAPI, DuckDB,<br/>decision rules"] <-->|"API contract"| B2["<b>Brigitte + Claude</b><br/>Next.js, voice, guided<br/>conversation, FR/EN"]
+    end
+    subgraph P4["4 · Verify"]
+        direction LR
+        T1["<b>Automated tests</b><br/>amounts vs price list<br/>and contract clauses"] --> T2["<b>Claude drives a browser</b><br/>replays full jobs,<br/>phone to back office"]
+        T2 --> T3["<b>Brigitte dictates on<br/>a real phone</b><br/>finds what tests miss"]
+    end
+    subgraph P5["5 · Ship"]
+        direction LR
+        D["<b>GitHub main</b>"] --> E["<b>Vercel</b> web app<br/><b>Railway</b> API"]
+    end
+    P1 --> P2
+    P2 --> P3
+    P3 --> P4
+    P4 -.->|"bug found: fix + new test"| P3
+    P4 --> P5
+
+    classDef humain fill:#c8102e,color:#ffffff,stroke:#c8102e
+    classDef ia fill:#141414,color:#ffffff,stroke:#141414
+    class H,T3 humain
+    class A1,A2,B1,B2,T2 ia
+```
+
+Red boxes are human decisions. Black boxes are AI work.
+
+- **Who did what.** Claude was our coding and research agent on both sides: data profiling, code, tests and browser checks. We chose the user, the scope and the rules, and we tested on a real phone.
+- **How we worked in parallel.** We wrote one API contract first ([`specs/CONTRAT-API.md`](./specs/CONTRAT-API.md)). The frontend ran on sample data until the backend was ready.
+- **How we caught mistakes.** Amounts are tested against the price list and contract clauses. The best bug came from a real phone: the microphone wrote "40 cinq minutes" and Dicte understood 5 minutes instead of 45. It is fixed, and it now has a test.
+
+**AI inside the product.** AI has one job: turning speech into fields. Each field must quote the technician's exact words, or it is thrown away. AI never outputs a price, a decision or a date. When the model does not answer, a rule-based parser takes over so the technician is never stuck. [`/api/health`](https://api-production-9f38c806.up.railway.app/api/health) shows which one is running (`modele` or `regles`).
+
+---
+
+## 6. Architecture and credits
+
+| Part | Choice |
+|---|---|
+| Web app | Next.js 16, React 19, TypeScript, Tailwind CSS, on Vercel |
+| API | FastAPI, Pydantic, DuckDB, RapidFuzz, on Railway |
+| Voice | The browser's built-in speech recognition and speech synthesis, in French |
+| Language model | Meta Muse Spark through the Meta Model API, with the rule-based fallback |
+| Icons and fonts | Lucide, Inter, Instrument Serif |
+| Data | Brévane's files, read-only. Amounts are integer cents. |
+
+**Privacy.** The app does not store audio. The browser's own speech service may process the voice, as our [privacy page](https://team30-alpha.vercel.app/confidentialite) explains. Please do not enter real personal data.
+
+**Limits we know**
+- Speech recognition can mishear names. That is why the technician confirms the customer before anything goes on.
+- Jobs live in memory and reset when the server restarts. No invoice or message is ever sent.
+- The `/api/direction` endpoint still counts invoices without a job number as missing. Its total is too high, so we hid the page from the home screen. The €278k above comes from our corrected matching.
+- The rule that suggests a maintenance contract is written but not connected yet.
+
+**Repository:** [`web/`](./web) app · [`backend/`](./backend) API and rules · [`specs/`](./specs) specs · [`data/`](./data) Brévane files from the organisers.
+
+*Built on 19 December 2026 at the Kaoly Hackathon, Paris. Brévane Froid & Cuisine and everyone in the data are fictional.*
