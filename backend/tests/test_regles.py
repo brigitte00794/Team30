@@ -72,3 +72,14 @@ def test_charge_seulement_si_lue_sur_la_plaque():
     assert lire_par_regles("Ajout 0,3 kg de R404A.").charge_kg is None
     lecture = lire_par_regles("Plaque : 12,34 kg de R404A")
     assert (lecture.charge_kg, lecture.fluide) == (Decimal("12.34"), "R404A")
+
+
+@pytest.mark.parametrize("texte", [
+    "Besoin pompe de vidange POMPE-POL-100, non dispo. Mise en sécurité, revisite. Durée 0h43.",
+    "Besoin électrovanne d'arrivée d'eau ELECV-KAL-100, non dispo. Mise en sécurité, revisite.",
+    "pas la piece (REGUL-VUL-100) dans le kit, a commander.",
+])
+def test_piece_non_disponible_est_manquante(texte):
+    # Bons lyonnais réels (lot de contrôle, spec 11) : la pièce n'est pas posée, elle ne se facture pas.
+    lecture = lire_par_regles(texte)
+    assert lecture.pieces and all(p.manquante for p in lecture.pieces)
