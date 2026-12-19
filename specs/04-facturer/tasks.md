@@ -1,6 +1,6 @@
 # Tâches — 04 Facturer
 
-- [ ] 1.1 Tables `TARIFS`, `COUVERTURE`, `heures_facturees`, clauses exactes
+- [x] 1.1 Tables `TARIFS`, `COUVERTURE`, `heures_facturees`, clauses exactes
   - Test : propriétés P3 et P4
   - _Exigences : FAC-1.1, FAC-1.3_
   - 15 min · S · P1
