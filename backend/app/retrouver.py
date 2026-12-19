@@ -144,6 +144,16 @@ def construire_index(con) -> Index:
 # Seuils (définis dans comprendre.py, partagés avec les questions) : choix automatique si score ≥ 0,85
 # et 0,1 d'avance sur le deuxième ; sinon on pose une question.
 BONUS_PLANNING = 0.20     # le client (ou la machine) d'une visite du jour du technicien
+PLAFOND_APPROCHANT = 84   # mode règles : un nom seulement approchant reste sous le seuil de 0,85
+
+
+def nom_dans_texte(requete: str, nom: str, **_options) -> float:
+    """Mode règles : 100 si le nom du client est écrit en entier dans le texte (mots entiers) ;
+    sinon sa similarité partielle, plafonnée à 84 : « Pierrot Gare 4 » ressemble à « Pierrot Gare 10 »
+    (93) mais n'est pas dit, il ne sera jamais choisi seul. (`_options` : paramètres passés par rapidfuzz.)"""
+    if f" {nom} " in f" {requete} ":
+        return 100.0
+    return min(fuzz.partial_ratio(requete, nom), PLAFOND_APPROCHANT)
 
 
 @dataclass(frozen=True)
@@ -181,6 +191,16 @@ def depuis_planif(index: Index, visite) -> tuple[Candidat, Candidat]:
     return client, Candidat(visite.equipement_id, libelle, 1.0, 1.0)
 
 
+def _ecarter_noms_inclus(scores: dict[str, float], requete: str, noms: dict[str, str]) -> dict[str, float]:
+    """Deux noms trouvés en entier dont l'un contient l'autre (« maison partage » et « maison partage ii 67 ») :
+    si le plus long est lui aussi en entier dans le texte, il est plus précis ; le plus court est écarté.
+    « Le Comptoir » dit seul garde tous ses candidats : « comptoir jeanne » n'est pas dans le texte."""
+    requete, complets = f" {requete} ", [ref for ref, score in scores.items() if score >= 1.0]
+    ecartes = {a for a in complets for b in complets
+               if noms[a] != noms[b] and f" {noms[a]} " in f" {noms[b]} " and f" {noms[b]} " in requete}
+    return {ref: score for ref, score in scores.items() if ref not in ecartes}
+
+
 def chercher_client(index: Index, mention: str | None, texte: str | None, visites: list, agence: str) -> list[Candidat]:
     """Top 3 des clients (RES-1.2, RES-2.1). On s'arrête à la première étape qui donne un choix sûr :
     1. les clients des visites du jour du technicien (bonus +0,2), 2. les clients de son agence, 3. tous.
@@ -188,12 +208,13 @@ def chercher_client(index: Index, mention: str | None, texte: str | None, visite
     - Avec une mention (lue par le modèle) : token_set_ratio entre la mention et « nom enseigne ville » :
       100 si tous les mots dits sont dans la fiche. (WRatio, prévu au design, donnait 0,85 à « Maison d'Antan Bis »
       pour « Le Saigon Bis », sur le seul mot « bis ».)
-    - Sans mention (mode règles) : on cherche le nom de chaque client dans tout le texte (partial_ratio).
+    - Sans mention (mode règles) : on cherche le nom de chaque client dans tout le texte : écrit en entier,
+      il vaut 1 ; seulement approchant, au plus 0,84 (nom_dans_texte). Les chaînes ont des noms très proches.
     """
     if mention and normaliser_nom(mention):
         requete, choix, choix_par_agence, scoreur = normaliser_nom(mention), index.textes, index.textes_par_agence, fuzz.token_set_ratio
     elif texte and normaliser_nom(texte):
-        requete, choix, choix_par_agence, scoreur = normaliser_nom(texte), index.noms, index.noms_par_agence, fuzz.partial_ratio
+        requete, choix, choix_par_agence, scoreur = normaliser_nom(texte), index.noms, index.noms_par_agence, nom_dans_texte
     else:
         return []
 
@@ -204,13 +225,13 @@ def chercher_client(index: Index, mention: str | None, texte: str | None, visite
     for v in visites:                                         # 1. planning du jour
         if v.client_ref in choix:
             scores[v.client_ref] = scoreur(requete, choix[v.client_ref]) / 100 + BONUS_PLANNING
-    candidats = _top3(scores, libelle)
+    candidats = _top3(_ecarter_noms_inclus(scores, requete, index.noms), libelle)
     if choisir(candidats):
         return candidats
     for sous_ensemble in (choix_par_agence.get(agence, {}), choix):   # 2. agence, 3. tous
         for _, score, ref in process.extract(requete, sous_ensemble, scorer=scoreur, limit=5):
             scores[ref] = max(scores.get(ref, 0.0), score / 100)
-        candidats = _top3(scores, libelle)
+        candidats = _top3(_ecarter_noms_inclus(scores, requete, index.noms), libelle)
         if choisir(candidats):
             return candidats
     return candidats
@@ -234,18 +255,21 @@ def _requete_machine(mention: str) -> str:
     return requete
 
 
-def chercher_machine(index: Index, client_ref: str, mention: str | None, visites: list) -> list[Candidat]:
+def chercher_machine(index: Index, client_ref: str, mention: str | None, visites: list,
+                     texte: str | None = None) -> list[Candidat]:
     """Top 3 des machines du parc du client (RES-2.2) : type, marque, modèle et localisation (token_set_ratio).
 
-    Bonus +0,2 pour la machine d'une visite du jour chez ce client. Un identifiant dit (EQ-…) suffit.
+    Bonus +0,2 pour la machine d'une visite du jour chez ce client. Un identifiant du parc de ce client (EQ-…),
+    dans la mention ou n'importe où dans le texte (« Matériel » des bons lyonnais), suffit.
     Un client qui n'a qu'une machine : c'est elle, avec 0,85, si rien d'autre n'est dit.
     """
     machines = index.machines.get(client_ref, [])
     if not machines:
         return []                     # Lyon : le parc peut manquer ; la description libre est gardée (retrouver)
     par_id = {m.equipement_id: m for m in machines}
-    if mention and (m := re.search(r"EQ-\d{6}", mention)) and m.group(0) in par_id:
-        return [Candidat(m.group(0), libelle_machine(par_id[m.group(0)]), 1.0, 1.0)]
+    for eq in re.findall(r"EQ-\d{6}", f"{mention or ''} {texte or ''}"):
+        if eq in par_id:
+            return [Candidat(eq, libelle_machine(par_id[eq]), 1.0, 1.0)]
 
     prevues = {v.equipement_id for v in visites if v.client_ref == client_ref}
     requete = _requete_machine(mention) if mention else ""
@@ -354,7 +378,7 @@ def rechercher(con, index: Index, lecture: Lecture, texte: str, technicien, jour
     elif visite and client and client.ref == visite.client_ref:
         machine, machines = machine_visite, [machine_visite]
     elif client:
-        machines = chercher_machine(index, client.ref, lecture.machine_mention, visites)
+        machines = chercher_machine(index, client.ref, lecture.machine_mention, visites, texte)
         machine = choisir(machines)
     else:
         machine, machines = None, []
