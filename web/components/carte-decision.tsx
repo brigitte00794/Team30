@@ -4,7 +4,7 @@ import { Check, ChevronDown, Copy, FileSignature, FileText, MessageSquare, Packa
 import { useState } from "react";
 import { montant } from "@/lib/format";
 import { clausesEnPlus } from "@/lib/preuves";
-import { lienWhatsapp } from "@/lib/whatsapp";
+import { lienWhatsapp, numeroRetenu } from "@/lib/whatsapp";
 import type { Clause, Decision, Ligne, TypeDecision } from "@/lib/types";
 import { Issue } from "./issue";
 
@@ -123,6 +123,9 @@ export function Brouillon({ texte, replie = false, whatsapp = false }: { texte: 
       {whatsapp && (
         <a
           href={lienWhatsapp(texte)}
+          onClick={(e) => {
+            e.currentTarget.href = lienWhatsapp(texte, numeroRetenu());
+          }}
           target="_blank"
           rel="noopener noreferrer"
           className="mt-2 inline-flex min-h-12 items-center gap-1.5 rounded-full bg-encre px-4 text-[15px] font-semibold text-white"

@@ -2,6 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { enAnglais } from "@/lib/anglais";
+import { retenirNumero } from "@/lib/whatsapp";
 
 type Langue = "fr" | "en";
 const CLE = "dicte.langue";
@@ -89,6 +90,12 @@ function traduire(racine: HTMLElement) {
 /** Bouton FR / EN : l'application reste en français pour les équipes, l'anglais sert au jury international. */
 export function Langue() {
   const langue = useSyncExternalStore(abonner, lire, () => "fr" as Langue);
+  // Cette barre est sur toutes les pages : elle lit aussi le réglage de démo « #wa=… » (voir lib/whatsapp.ts).
+  useEffect(() => {
+    retenirNumero();
+    window.addEventListener("hashchange", retenirNumero);
+    return () => window.removeEventListener("hashchange", retenirNumero);
+  }, []);
   useEffect(() => {
     if (langue === "fr") return;
     // Au rechargement d'une page, on laisse React finir de prendre la main avant de toucher aux textes.
