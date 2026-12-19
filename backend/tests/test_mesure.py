@@ -184,3 +184,59 @@ def test_garanties_deja_deposees(base, garanties):
         "SELECT count(*), count(*) FILTER (WHERE statut = 'acceptée'), sum(avoir_cents) FROM garanties_constructeur"
     ).fetchone()
     assert indicateur["deposees"] == {"total": total, "acceptees": acceptees, "avoirs_cents": avoirs}
+
+
+# --- 3.1 Lot de contrôle : 50 bons lyonnais hors contrat facturés, rejoués dans le flux complet -----
+
+@pytest.fixture(scope="module")
+def lot(base):
+    con, index = base
+    return mesure.lot_de_controle(con, index, n=50, graine=42)
+
+
+def test_lot_tire_50_bons_lyonnais_hors_contrat_factures(base, lot):
+    con, _ = base
+    passages = {p.id: p for p in mesure.passages(con)}
+    ids = [b["id"] for b in lot["bons"]]
+    assert lot["n"] == len(ids) == len(set(ids)) == 50
+    for i in ids:
+        p = passages[i]
+        assert p.agence == "Vénissieux" and p.formule is None and p.facture and p.facture_cents > 0
+
+
+def test_lot_compare_au_montant_facture(lot):
+    assert lot["mode"] == "regles"                             # pas de clé dans les tests
+    exacts = [b for b in lot["bons"] if abs(b["ecart_cents"]) <= 100]
+    assert lot["exacts"] == len(exacts)
+    assert lot["part_exacte"] == round(len(exacts) / 50, 4)
+    assert isinstance(lot["ecart_median_cents"], int) and lot["ecart_median_cents"] >= 0
+    for b in lot["bons"]:
+        assert b["ecart_cents"] == b["montant_decide_cents"] - b["facture_reelle_cents"]
+        assert b["texte"].strip() and "pieces_reelles" in b and "pieces_trouvees" in b
+    assert {b["id"] for b in lot["ecarts"]} == {b["id"] for b in lot["bons"] if abs(b["ecart_cents"]) > 100}
+
+
+def test_lot_reproductible(base, lot):
+    con, index = base
+    assert mesure.lot_de_controle(con, index, n=50, graine=42) == lot          # propriété P1
+    autre = mesure.lot_de_controle(con, index, n=50, graine=7)
+    assert [b["id"] for b in autre["bons"]] != [b["id"] for b in lot["bons"]]
+
+
+# --- 3.1 Cinq vrais bons historiques pour la démo (MES-3.4) ---------------------------------------
+
+def test_exemples(base):
+    con, _ = base
+    exemples = mesure.exemples(con)
+    assert len(exemples) == 5
+    assert len({e["categorie"] for e in exemples}) == 5
+    for e in exemples:
+        assert {"texte", "technicien", "attendu", "numero_bon", "categorie"} <= set(e)
+        assert e["numero_bon"].startswith("LY") and e["texte"].strip()
+        assert donnees.technicien(con, e["technicien"]) is not None   # le front peut l'envoyer tel quel
+    assert mesure.exemples(con) == exemples
+
+
+def test_route_exemples(api, base):
+    con, _ = base
+    assert api.get("/api/exemples").json() == mesure.exemples(con)
