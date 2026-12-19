@@ -73,7 +73,17 @@ def _extraire_json(contenu: str) -> str:
 def _signaler_panne(erreur: Exception) -> None:
     global _panne_jusqua
     _panne_jusqua = time.monotonic() + PAUSE_APRES_PANNE_S
-    journal.warning("Modèle indisponible (%s) : analyse par règles pendant %d s", type(erreur).__name__, PAUSE_APRES_PANNE_S)
+    # Pour diagnostiquer en ligne : code HTTP, adresse appelée et début du message d'erreur.
+    # La clé n'est jamais journalisée, même si le serveur la recopie dans son message.
+    code = getattr(erreur, "status_code", "-")
+    requete = getattr(erreur, "request", None)
+    adresse = requete.url if requete is not None else "-"
+    message = str(erreur)[:300]
+    cle = reglages().model_api_key
+    if cle:
+        message = message.replace(cle, "***")
+    journal.warning("Modèle indisponible (%s, HTTP %s, %s : %s) : analyse par règles pendant %d s",
+                    type(erreur).__name__, code, adresse, message, PAUSE_APRES_PANNE_S)
 
 
 def appeler(systeme: str, texte: str, schema: type[BaseModel]) -> BaseModel | None:
