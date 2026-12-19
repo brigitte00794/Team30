@@ -289,17 +289,13 @@ def repondre(con, index: Index, bon_id: str, question_id: str, valeur: str) -> d
 # --- La file et les actions du bureau (VAL-2) -------------------------------------------------------
 
 def file(statut: str | None = None, type_: str | None = None) -> list[dict]:
-    """GET /api/file : décisions filtrées, montant décroissant (sans montant à la fin), avec le bon résumé."""
+    """GET /api/file : décisions filtrées, montant décroissant (sans montant à la fin), chacune avec le bon
+    entier dont elle vient (Bon de CONTRAT-API) : le bureau voit client, machine, pièces, durée et citations."""
     choisies = [d for d in registre.decisions.values()
                 if (not statut or d.statut == statut) and (not type_ or d.type == type_)]
     choisies.sort(key=lambda d: (d.montant_cents is None, -(d.montant_cents or 0), d.id))
-    sortie = []
-    for d in choisies:
-        bon = registre.bons[d.bon_id].bon
-        resume = {"id": bon.id, "date": bon.date, "technicien": bon.technicien, "agence": bon.agence,
-                  "client_nom": bon.client.nom, "machine_libelle": bon.machine.libelle, "texte": bon.texte}
-        sortie.append({**d.model_dump(), "bon": resume})
-    return sortie
+    return [{**d.model_dump(mode="json"), "bon": registre.bons[d.bon_id].bon.model_dump(mode="json")}
+            for d in choisies]
 
 
 CHAMPS_CORRIGEABLES = {"client", "machine", "pieces", "duree_sur_site_min"}

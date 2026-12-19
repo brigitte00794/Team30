@@ -62,12 +62,17 @@ def par_type(decisions):
 
 # --- La file ----------------------------------------------------------------------------------------
 
-def test_file_filtree_triee_avec_le_bon_resume(api):
-    nouveau_bon(api)
+def test_file_filtree_triee_avec_le_bon_complet(api):
+    corps = nouveau_bon(api)
     file = api.get("/api/file", params={"statut": "en_attente"}).json()
     assert [d["type"] for d in file] == ["garantie", "fluides"]           # montant décroissant, sans montant à la fin
     assert all(d["statut"] == "en_attente" for d in file)
-    assert file[0]["bon"]["client_nom"] == "Pizzeria Fratelli Paris-15e" and file[0]["bon"]["technicien"] == "E059"
+    # Le bon entier de CONTRAT-API (type DecisionFile du front), identique à celui de POST /api/bons.
+    bon = file[0]["bon"]
+    assert bon == corps["bon"]
+    assert set(bon) == {"id", "technicien", "agence", "date", "texte", "client", "machine", "pieces",
+                        "duree_sur_site_min", "resultat", "contrat", "citations"}
+    assert bon["client"]["nom"] == "Pizzeria Fratelli Paris-15e" and bon["technicien"] == "E059"
     assert [d["type"] for d in api.get("/api/file", params={"statut": "en_attente", "type": "fluides"}).json()] == ["fluides"]
     assert [d["statut"] for d in api.get("/api/file", params={"statut": "auto"}).json()] == ["auto"]
     assert len(api.get("/api/file").json()) == 3                          # sans filtre : tout
