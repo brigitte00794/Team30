@@ -1,26 +1,73 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
+/* Jetons de la spec 15. --color-attente est un peu plus foncé que prévu (#B26B00) pour rester lisible sur blanc. */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-papier: #f7f5f0;
+  --color-carte: #ffffff;
+  --color-encre: #141414;
+  --color-gris: #5f5f5f;
+  --color-trait: #e6e2d9;
+  --color-accent: #c8102e;
+  --color-fait: #1f7a4d;
+  --color-attente: #955a00;
+  --color-bloque: #9f1d1d;
+  --color-surligne: #f2e7c9;
+  --font-titre: var(--police-titre), Georgia, serif;
+  --font-texte: var(--police-texte), system-ui, sans-serif;
+  --radius-carte: 14px;
+  --shadow-carte: 0 1px 2px rgb(20 20 20 / 0.06), 0 6px 20px rgb(20 20 20 / 0.06);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color-scheme: light;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-papier);
+  color: var(--color-encre);
+  font-family: var(--font-texte);
+}
+
+/* Sur un fond sombre, le conteneur pose --anneau: var(--color-papier) pour garder le focus visible. */
+:focus-visible {
+  outline: 3px solid var(--anneau, var(--color-encre));
+  outline-offset: 2px;
+}
+
+mark {
+  /* Toujours de l'encre sur le surlignage, même dans la bulle sombre du technicien. */
+  color: var(--color-encre);
+  padding: 0 0.1em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  border-radius: 3px;
+  background: linear-gradient(var(--color-surligne), var(--color-surligne)) no-repeat 0 0 / 100% 100%;
+  animation: surligner 300ms ease-out;
+}
+
+/* Les décisions arrivent une par une. --rang est posé sur chaque carte. */
+.arrive {
+  animation: arriver 360ms cubic-bezier(0.2, 0.9, 0.3, 1.1) calc(var(--rang, 0) * 120ms) backwards;
+}
+
+.ecoute {
+  animation: pulser 1.2s ease-out infinite;
+}
+
+@keyframes surligner {
+  from { background-size: 0 100%; }
+}
+@keyframes arriver {
+  from { opacity: 0; transform: translateY(16px) scale(0.98); }
+}
+@keyframes pulser {
+  from { box-shadow: 0 0 0 0 rgb(200 16 46 / 0.45); }
+  to { box-shadow: 0 0 0 20px rgb(200 16 46 / 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  mark, .ecoute { animation: none; }
+  .ecoute { box-shadow: 0 0 0 6px rgb(200 16 46 / 0.25); }
+  .arrive { animation: fondre 100ms linear; }
+  @keyframes fondre { from { opacity: 0; } }
 }

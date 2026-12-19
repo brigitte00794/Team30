@@ -1,0 +1,378 @@
+"use client";
+
+import { ArrowUp, CalendarDays, Keyboard, LoaderCircle, MapPin, Mic, Square } from "lucide-react";
+import Link from "next/link";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { CarteDecision } from "@/components/carte-decision";
+import { Question } from "@/components/question";
+import { Compris } from "@/components/tech/compris";
+import { TexteCite } from "@/components/texte-cite";
+import { annulerBon, AUJOURDHUI, envoyerBon, listerExemples, repondre } from "@/lib/api";
+import { jourCourt, trierDecisions } from "@/lib/format";
+import type { Question as TypeQuestion, ReponseBon, Technicien, Visite } from "@/lib/types";
+import { useDictee } from "@/lib/use-dictee";
+import { useDonnees } from "@/lib/use-donnees";
+
+type Envoi = { texte: string; secondes: number | null };
+const rang = (i: number) => ({ "--rang": i }) as CSSProperties;
+/** Temps écoulé depuis le début de la dictée, lu au moment de l'envoi (jamais pendant le rendu). */
+const depuis = (debut: number) => Date.now() - debut;
+/** « Laurent Maillard » → « Laurent M. » : tient dans l'en-tête d'un téléphone. */
+function nomCourt(nom: string) {
+  const mots = nom.trim().split(/\s+/);
+  return mots.length > 1 ? `${mots[0]} ${mots[mots.length - 1].charAt(0)}.` : nom;
+}
+
+/** Le bon d'une visite : le technicien parle, Dicte décide, carte par carte (spec 12, TEC-2 et TEC-3). */
+export function Conversation({
+  technicien,
+  visite,
+  onJournee,
+}: {
+  technicien: Technicien;
+  visite: Visite | null;
+  onJournee: () => void;
+}) {
+  const [texte, setTexte] = useState("");
+  const [ecrire, setEcrire] = useState(false);
+  const [envoi, setEnvoi] = useState<Envoi | null>(null);
+  const [reponse, setReponse] = useState<ReponseBon | null>(null);
+  const [repondues, setRepondues] = useState<{ question: string; reponse: string }[]>([]);
+  const [occupe, setOccupe] = useState(false);
+  const [erreur, setErreur] = useState("");
+  const dictee = useDictee(setTexte);
+  const exemples = useDonnees(listerExemples, "exemples");
+  const champ = useRef<HTMLTextAreaElement>(null);
+  const bulle = useRef<HTMLElement>(null);
+  const blocExemples = useRef<HTMLDivElement>(null);
+  const debutDictee = useRef<number | null>(null);
+  const dureeDictee = useRef<number | null>(null);
+
+  // Durée réelle de la dictée, mesurée entre le début et la fin de l'écoute.
+  useEffect(() => {
+    if (!dictee.ecoute && debutDictee.current !== null) {
+      dureeDictee.current = Date.now() - debutDictee.current;
+      debutDictee.current = null;
+    }
+  }, [dictee.ecoute]);
+
+  // Le champ grandit avec le texte dicté.
+  useEffect(() => {
+    const z = champ.current;
+    if (!z) return;
+    z.style.height = "auto";
+    z.style.height = `${Math.min(z.scrollHeight + 2, 180)}px`;
+  }, [texte, ecrire]);
+
+  // À l'arrivée des décisions, on remonte sur le bon dicté : les cartes tombent juste dessous.
+  const decide = reponse !== null;
+  useEffect(() => {
+    if (!decide) return;
+    const reduit = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    bulle.current?.scrollIntoView({ block: "start", behavior: reduit ? "auto" : "smooth" });
+  }, [decide]);
+
+  async function envoyer(brut: string) {
+    const t = brut.trim();
+    if (!t || occupe) return;
+    if (dictee.ecoute) dictee.arreter();
+    const ms = dureeDictee.current ?? (debutDictee.current !== null ? depuis(debutDictee.current) : null);
+    debutDictee.current = null;
+    dureeDictee.current = null;
+    setErreur("");
+    setOccupe(true);
+    setReponse(null);
+    setRepondues([]);
+    setEnvoi({ texte: t, secondes: ms === null ? null : Math.max(1, Math.round(ms / 1000)) });
+    try {
+      setReponse(await envoyerBon(technicien.id, t, visite?.planif_id));
+      setTexte("");
+      setEcrire(false);
+    } catch (e) {
+      setErreur((e as Error).message);
+      setEnvoi(null); // le texte reste dans le champ : rien n'est perdu
+    } finally {
+      setOccupe(false);
+    }
+  }
+
+  async function repondreA(q: TypeQuestion, valeur: string, libelle: string) {
+    if (!reponse || occupe) return;
+    setErreur("");
+    setOccupe(true);
+    try {
+      const r = await repondre(reponse.bon.id, q.id, valeur);
+      setRepondues((liste) => [...liste, { question: q.texte, reponse: libelle }]);
+      setReponse(r);
+    } catch (e) {
+      setErreur((e as Error).message);
+    } finally {
+      setOccupe(false);
+    }
+  }
+
+  /** Le technicien dit « ce n'est pas ça » : on retire les décisions de ce bon et il retrouve son texte. */
+  async function corriger() {
+    if (!reponse || occupe) return;
+    setErreur("");
+    setOccupe(true);
+    try {
+      await annulerBon(reponse.decisions);
+      const t = reponse.bon.texte;
+      nouveauBon();
+      setTexte(t);
+      ouvrirEcriture();
+    } catch (e) {
+      setErreur((e as Error).message);
+    } finally {
+      setOccupe(false);
+    }
+  }
+
+  function nouveauBon() {
+    setReponse(null);
+    setEnvoi(null);
+    setRepondues([]);
+    setErreur("");
+    setTexte("");
+  }
+
+  function basculerMicro() {
+    if (dictee.ecoute) {
+      dictee.arreter();
+      return;
+    }
+    debutDictee.current = Date.now();
+    dureeDictee.current = null;
+    dictee.demarrer(texte);
+  }
+
+  function ouvrirEcriture() {
+    setEcrire(true);
+    requestAnimationFrame(() => champ.current?.focus());
+  }
+
+  // Ce qu'on sait du client : la visite du planning, puis ce que Dicte a retrouvé dans le bon.
+  const bon = reponse?.bon;
+  const client = bon ? (bon.client.nom ?? "Client à préciser") : (visite?.client_nom ?? "Autre intervention");
+  const sousTitre = bon
+    ? [
+        [bon.machine.libelle, bon.machine.marque].filter(Boolean).join(" ") || "Machine à préciser",
+        bon.contrat.formule ? `Contrat ${bon.contrat.formule}` : "Hors contrat",
+      ].join(" · ")
+    : visite
+      ? [visite.machine_libelle, visite.creneau.replace("-", " – ")].filter(Boolean).join(" · ")
+      : "Dites le nom du client : Dicte le retrouve.";
+  const exemplesPrets = exemples.etat.statut === "pret" ? exemples.etat.donnees : [];
+  const message = dictee.erreur || erreur;
+
+  return (
+    <div className="mx-auto flex min-h-0 w-full max-w-[430px] flex-1 flex-col sm:border-x sm:border-trait">
+      <header className="flex items-center justify-between gap-3 border-b border-trait px-4 py-3">
+        <div className="min-w-0">
+          <Link href="/" className="font-titre text-[28px] leading-none">
+            Dicte
+          </Link>
+          <p className="truncate text-sm text-gris">
+            {jourCourt(AUJOURDHUI)} · {nomCourt(technicien.nom)}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onJournee}
+          className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-full border border-trait bg-carte px-4 text-[15px] font-semibold"
+        >
+          <CalendarDays className="size-5" aria-hidden />
+          Ma journée
+        </button>
+      </header>
+
+      <div className="mx-4 mt-3 flex items-center gap-3 rounded-carte border border-trait bg-carte px-4 py-3">
+        <MapPin className="size-5 shrink-0" aria-hidden />
+        <div className="min-w-0">
+          <p className="truncate text-[15px] font-semibold">{client}</p>
+          <p className="truncate text-sm text-gris">{sousTitre}</p>
+        </div>
+      </div>
+
+      <main aria-live="polite" className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-6 pt-4">
+        {!envoi && (
+          <div className="space-y-6 pt-2">
+            <div>
+              <h1 className="font-titre text-[36px] leading-[1.05] text-balance">Racontez votre intervention.</h1>
+              <p className="mt-2 text-[17px] leading-snug text-gris">
+                Le client, la machine, ce que vous avez changé et le temps passé. Dicte prépare le reste.
+              </p>
+            </div>
+            {exemplesPrets.length > 0 && (
+              <div ref={blocExemples} className="scroll-mt-4">
+                <h2 className="text-[15px] font-semibold">Pas de micro ? Touchez un exemple :</h2>
+                <ul className="mt-2 space-y-2">
+                  {exemplesPrets.map((x) => (
+                    <li key={x.texte}>
+                      <button
+                        type="button"
+                        disabled={occupe}
+                        onClick={() => envoyer(x.texte)}
+                        className="w-full rounded-carte border border-trait bg-carte p-4 text-left text-[15px] leading-snug"
+                      >
+                        « {x.texte} »
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
+        {envoi && (
+          <figure ref={bulle} className="ml-8 scroll-mt-3 rounded-[18px] rounded-br-md bg-encre px-4 py-3 text-papier">
+            <figcaption className="flex items-center gap-1.5 text-sm text-papier/75">
+              {envoi.secondes !== null ? <Mic className="size-4" aria-hidden /> : <Keyboard className="size-4" aria-hidden />}
+              {envoi.secondes !== null ? `Dicté en ${envoi.secondes} s` : "Écrit"}
+            </figcaption>
+            <blockquote className="mt-1 text-[17px] leading-relaxed">
+              « <TexteCite texte={bon?.texte ?? envoi.texte} citations={bon?.citations ?? []} /> »
+            </blockquote>
+          </figure>
+        )}
+
+        {occupe && !reponse && (
+          <p role="status" className="flex items-center gap-2 text-[15px] text-gris">
+            <LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" aria-hidden />
+            Dicte lit votre bon…
+          </p>
+        )}
+
+        {reponse && (
+          <>
+            <Compris key={reponse.bon.id} bon={reponse.bon} occupe={occupe} onCorriger={corriger} />
+            {reponse.bon.texte_en && (
+              <p lang="en" data-langue className="text-[15px] italic text-gris">
+                “{reponse.bon.texte_en}”
+              </p>
+            )}
+            <p className="pt-2 text-sm text-gris">
+              <span className="font-titre text-lg text-encre">Dicte</span> a décidé :
+            </p>
+            <ul className="space-y-3">
+              {trierDecisions(reponse.decisions).map((d, i) => (
+                <li key={d.id} className="arrive" style={rang(i)}>
+                  <CarteDecision decision={d} />
+                </li>
+              ))}
+            </ul>
+            {repondues.map((r, i) => (
+              <div key={i} className="space-y-2">
+                <p className="mr-10 rounded-[18px] rounded-bl-md border border-trait bg-carte px-4 py-3 text-[15px]">{r.question}</p>
+                <p className="ml-auto w-fit max-w-[80%] rounded-[18px] rounded-br-md bg-encre px-4 py-2.5 text-[15px] text-papier">{r.reponse}</p>
+              </div>
+            ))}
+            {reponse.questions.map((q) => (
+              <div key={q.id} className="arrive" style={rang(reponse.decisions.length)}>
+                <Question question={q} occupe={occupe} surReponse={(valeur, libelle) => repondreA(q, valeur, libelle)} />
+              </div>
+            ))}
+          </>
+        )}
+      </main>
+
+      <footer className="border-t border-trait bg-papier px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
+        {message && (
+          <p role="alert" className="mb-2 text-[15px] font-medium text-bloque">
+            {message}
+          </p>
+        )}
+        {reponse ? (
+          <div className="grid grid-cols-2 gap-3">
+            <button type="button" onClick={nouveauBon} disabled={occupe} className="min-h-14 rounded-carte border border-encre bg-carte text-[17px] font-semibold">
+              Nouveau bon
+            </button>
+            <button type="button" onClick={onJournee} className="min-h-14 rounded-carte bg-encre text-[17px] font-semibold text-papier">
+              Ma journée
+            </button>
+          </div>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              envoyer(texte);
+            }}
+          >
+            {(ecrire || texte) && (
+              <div className="mb-3 flex items-end gap-2">
+                <label className="min-w-0 flex-1">
+                  <span className="sr-only">Votre bon</span>
+                  <textarea
+                    ref={champ}
+                    value={texte}
+                    onChange={(e) => setTexte(e.target.value)}
+                    readOnly={dictee.ecoute || occupe}
+                    rows={1}
+                    maxLength={2000}
+                    placeholder={dictee.ecoute ? "Je vous écoute…" : "Écrivez votre bon"}
+                    className="block min-h-12 w-full resize-none rounded-carte border border-gris bg-carte px-3 py-2.5 text-[17px] leading-snug placeholder:text-gris"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={occupe || !texte.trim()}
+                  aria-label="Envoyer le bon"
+                  className="grid size-12 shrink-0 place-items-center rounded-full bg-encre text-papier disabled:opacity-30"
+                >
+                  <ArrowUp className="size-6" aria-hidden />
+                </button>
+              </div>
+            )}
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={ouvrirEcriture}
+                className={`min-h-12 min-w-[88px] text-left text-[15px] font-semibold ${dictee.disponible ? "" : "invisible"}`}
+              >
+                Écrire
+              </button>
+              {dictee.disponible ? (
+                <button
+                  type="button"
+                  onClick={basculerMicro}
+                  disabled={occupe}
+                  aria-pressed={dictee.ecoute}
+                  aria-label={dictee.ecoute ? "Arrêter la dictée" : "Dicter mon bon"}
+                  className={`grid size-[76px] place-items-center rounded-full bg-accent text-carte shadow-carte disabled:opacity-40 ${dictee.ecoute ? "ecoute" : ""}`}
+                >
+                  {dictee.ecoute ? <Square className="size-7 fill-current" aria-hidden /> : <Mic className="size-8" aria-hidden />}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={ouvrirEcriture}
+                  aria-label="Écrire mon bon"
+                  className="grid size-[76px] place-items-center rounded-full bg-encre text-papier"
+                >
+                  <Keyboard className="size-8" aria-hidden />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => blocExemples.current?.scrollIntoView({ block: "start", behavior: "smooth" })}
+                disabled={envoi !== null || exemplesPrets.length === 0}
+                className="min-h-12 min-w-[88px] text-right text-[15px] font-semibold disabled:invisible"
+              >
+                Exemples
+              </button>
+            </div>
+            <p className="mt-1.5 text-center text-sm text-gris" aria-live="polite">
+              {dictee.ecoute
+                ? "Je vous écoute… touchez pour finir"
+                : dictee.disponible
+                  ? "Touchez le micro et parlez"
+                  : "Pas de dictée sur ce navigateur : écrivez votre bon"}
+            </p>
+          </form>
+        )}
+      </footer>
+    </div>
+  );
+}

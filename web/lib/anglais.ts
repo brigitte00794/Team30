@@ -1,0 +1,100 @@
+// Traduction de l'interface pour le jury. L'application est écrite en français ; ce fichier ne sert que
+// si on choisit « EN ». Les mots du technicien ne passent jamais par ici (voir components/langue.tsx).
+
+const MOTS: Record<string, string> = {
+  // Accueil
+  "Le technicien dit ce qu'il a fait. Dicte prépare la facture, la garantie et la suite.": "The technician says what was done. Dicte prepares the invoice, the warranty claim and the next steps.",
+  Technicien: "Technician", Bureau: "Back office", Direction: "Management",
+  "Dicter un bon depuis son téléphone": "Dictate a job report from a phone",
+  "Valider les cas douteux en un clic": "Approve unclear cases in one click",
+  "Voir l'argent perdu et ce qu'on récupère": "See the money lost and what can be recovered",
+  "Brévane Froid & Cuisine est une entreprise fictive. Projet réalisé au hackathon Kaoly, le 19 décembre 2026.": "Brévane Froid & Cuisine is a fictional company. Built at the Kaoly hackathon on 19 December 2026.",
+  "Données d'exemple : le serveur n'est pas branché": "Sample data: the server is not connected",
+  // Technicien
+  "Qui êtes-vous ?": "Who are you?", "Votre journée s'ouvre ensuite. Le téléphone s'en souviendra.": "Your day opens next. The phone will remember you.",
+  "Chargement des techniciens…": "Loading technicians…", "Aucun technicien dans cette agence.": "No technician in this branch.",
+  Réessayer: "Try again", Changer: "Switch", "Ma journée": "My day", "Autre intervention": "Another job",
+  "Votre journée arrive…": "Loading your day…", "Aucune visite prévue aujourd'hui.": "No visit planned today.",
+  Dépannage: "Repair", "Visite préventive": "Preventive visit", "Retour avec la pièce": "Return visit with the part", Intervention: "Job",
+  "En cours": "In progress", "Pièce attendue": "Waiting for part", Urgent: "Urgent",
+  "Racontez votre intervention.": "Tell us about the job.",
+  "Le client, la machine, ce que vous avez changé et le temps passé. Dicte prépare le reste.": "The customer, the machine, what you replaced and the time spent. Dicte does the rest.",
+  "Dites le nom du client : Dicte le retrouve.": "Say the customer's name: Dicte finds it.",
+  "Pas de micro ? Touchez un exemple :": "No microphone? Tap an example:", Écrit: "Typed", "Dicte lit votre bon…": "Dicte is reading your report…",
+  "a décidé :": "decided:", "demande :": "asks:", "Nouveau bon": "New report", Écrire: "Type", Exemples: "Examples",
+  "Je vous écoute… touchez pour finir": "Listening… tap to finish", "Touchez le micro et parlez": "Tap the microphone and speak",
+  "Pas de dictée sur ce navigateur : écrivez votre bon": "No dictation in this browser: type your report",
+  "Je vous écoute…": "Listening…", "Écrivez votre bon": "Type your report", "Envoyer le bon": "Send the report",
+  "Dicter mon bon": "Dictate my report", "Arrêter la dictée": "Stop dictation", "Votre réponse": "Your answer", Répondre: "Answer",
+  "Client à préciser": "Customer to confirm", "client à préciser": "customer to confirm", "Machine à préciser": "Machine to confirm", "Hors contrat": "No contract",
+  "Voici ce que j'ai compris": "Here is what I understood", Écouter: "Listen", Arrêter: "Stop", Oui: "Yes", Corriger: "Correct", "Confirmé, merci": "Confirmed, thank you",
+  "C'est réparé.": "It is fixed.", "Il faut commander une pièce.": "A part must be ordered.", "Ce n'est pas encore réparé.": "It is not fixed yet.", "Il faut faire un devis.": "A quote is needed.",
+  "Je n'ai pas bien compris le client.": "I did not catch the customer.", "Je n'ai pas compris le temps passé.": "I did not catch the time spent.", "Je n'ai pas compris si c'est réparé.": "I did not catch whether it is fixed.",
+  "C'est quel client ?": "Which customer is it?", "C'est quelle machine ?": "Which machine is it?", Autre: "Other",
+  "Tu peux me dire la charge et le fluide sur la plaque ?": "Can you read me the refrigerant and charge on the plate?", "Plaque illisible": "Plate not readable",
+  "Quelle est la charge de gaz sur la plaque, en kg ?": "What is the refrigerant charge on the plate, in kg?",
+  // Décisions
+  Fait: "Done", "À valider": "To approve", Bloqué: "Blocked", "Pourquoi ?": "Why?", Offert: "Free", HT: "excl. VAT", Brouillon: "Draft", "· non envoyé": "· not sent",
+  Copier: "Copy", Copié: "Copied", "Copie impossible": "Cannot copy", Facture: "Invoice", "Contrôle de fuite": "Leak check", "Message au client": "Message to the customer",
+  Déplacement: "Travel", "Main-d'œuvre": "Labour",
+  // Bureau
+  Tout: "All", Factures: "Invoices", Garanties: "Warranties", Pièces: "Parts", Fluides: "Refrigerants", Contrats: "Contracts", Devis: "Quotes", Messages: "Messages",
+  "Toutes les agences": "All branches", "Export CSV : arrive avec le serveur": "CSV export: comes with the server", "Exporter les factures (CSV)": "Export invoices (CSV)",
+  "Chargement de la file…": "Loading the queue…", "Rien à valider.": "Nothing to approve.", "Toutes les décisions de cette vue sont traitées.": "Every decision in this view has been handled.",
+  "Ce que le technicien a dit": "What the technician said", Client: "Customer", Machine: "Machine", "Non retrouvé": "Not found", "Non retrouvée": "Not found", Aucune: "None",
+  "Pourquoi en attente": "Why it is waiting", "Traité seul": "Handled automatically", Approuver: "Approve", Refuser: "Reject", "J / K : décision suivante / précédente": "J / K: next / previous decision",
+  "Impossible d'approuver tant que la cause du blocage reste vraie : corrigez le bon ou refusez.": "Cannot be approved while the blocking reason stands: correct the report or reject.",
+  "Motif du refus": "Reason for rejection", "(obligatoire)": "(required)", "Refuser la décision": "Reject the decision", Annuler: "Cancel",
+  "Corriger le bon : Dicte recalcule toutes ses décisions.": "Correct the report: Dicte recalculates every decision.", "Référence du client": "Customer reference",
+  "Numéro de la machine (EQ-…)": "Machine number (EQ-…)", Pièce: "Part", "Référence de la pièce": "Part reference", "Temps sur place": "Time on site", "En minutes": "In minutes", "Envoyer la correction": "Send the correction",
+  // Direction
+  "· Direction · Brévane Froid & Cuisine": "· Management · Brévane Froid & Cuisine", Actualiser: "Refresh", "« Je suis sûre qu'on facture tout ce qu'on fait. »": "“I'm sure we bill everything we do.”",
+  "La présidente, en entretien le 16 novembre 2026.": "The CEO, interviewed on 16 November 2026.", "Chargement des chiffres…": "Loading figures…",
+  "Où on perd de l'argent": "Where we lose money", "Ce qu'on change lundi": "What we change on Monday", "Ce que l'IA absorbe": "What AI takes on",
+  "Lot de contrôle": "Control sample", "des cas.": "of cases.", "Voir les écarts": "See the differences", "Pas encore calculé.": "Not calculated yet.", "Pas encore mesuré.": "Not measured yet.",
+  "Lignes sources": "Source rows", Fermer: "Close", "Chargement des lignes…": "Loading rows…",
+  // Erreurs
+  "Le serveur ne répond pas. Vérifiez votre connexion et réessayez.": "The server is not responding. Check your connection and try again.",
+  "Trop de demandes en même temps. Réessayez dans une minute.": "Too many requests. Try again in a minute.",
+};
+
+const MOIS: Record<string, string> = { janv: "Jan", "févr": "Feb", mars: "Mar", avr: "Apr", mai: "May", juin: "Jun", juil: "Jul", août: "Aug", sept: "Sep", oct: "Oct", nov: "Nov", "déc": "Dec" };
+const JOURS: Record<string, string> = { Lun: "Mon", Mar: "Tue", Mer: "Wed", Jeu: "Thu", Ven: "Fri", Sam: "Sat", Dim: "Sun" };
+
+// Morceaux variables : montants, durées, dates, compteurs.
+const MOTIFS: [RegExp, (...m: string[]) => string][] = [
+  [/(\d[\d\s\u202f\u00a0]*)(?:,(\d{2}))?[\s\u202f\u00a0](k?)€/g, (_, e, c, k) => `€${e.replace(/[\s\u202f\u00a0]/g, "").replace(/\B(?=(\d{3})+$)/g, ",")}${c ? `.${c}` : ""}${k}`],
+  [/\b(Lun|Mar|Mer|Jeu|Ven|Sam|Dim)\. (\d+) (janv|févr|mars|avr|mai|juin|juil|août|sept|oct|nov|déc)\.?/g, (_, j, n, m) => `${JOURS[j]} ${n} ${MOIS[m]}`],
+  [/^Bonjour (.+)$/, (_, n) => `Hello ${n}`],
+  [/^(\d+) visites? prévues? aujourd'hui\.$/, (_, n) => `${n} visit${n === "1" ? "" : "s"} planned today.`],
+  [/^Dicté en (\d+) s$/, (_, n) => `Dictated in ${n} s`],
+  [/^Client : (.+)\.$/, (_, n) => `Customer: ${n}.`],
+  [/^Pièce : (.+)\.$/, (_, n) => `Part: ${n}.`],
+  [/^Temps sur place : (.+)\.$/, (_, n) => `Time on site: ${n}.`],
+  [/^Quelle pièce pour « (.+) » \?$/, (_, n) => `Which part for “${n}”?`],
+  [/^Garantie (\S+) à réclamer$/, (_, n) => `${n} warranty to claim`],
+  [/^Garantie (\S+)$/, (_, n) => `${n} warranty`],
+  [/^Ce que disent les exports au 1er décembre 2026 :$/, () => "What the exports of 1 December 2026 show:"],
+  [/traitées? seules?$/, () => "handled automatically"],
+  [/(^|\s)à valider$/, (_, a) => `${a}to approve`],
+  [/\bsur place\b/, () => "on site"],
+  [/\bconfiance (\d+)\s%/, (_, n) => `confidence ${n}%`],
+  [/(\d+) %/g, (_, n) => `${n}%`],
+  [/\bhors contrat\b/, () => "no contract"],
+  [/\bHors contrat\b/, () => "No contract"],
+  [/\b[Cc]ontrat (Essentiel|Confort|Premium)\b/, (_, f) => `${f} contract`],
+];
+
+const cle = (s: string) => s.replace(/’/g, "'").replace(/[\s\u202f\u00a0]+/g, " ").trim();
+const INDEX = new Map(Object.entries(MOTS).map(([fr, en]) => [cle(fr), en]));
+
+/** Le texte anglais, ou le texte reçu si on n'a pas de traduction sûre. */
+export function enAnglais(texte: string): string {
+  const coeur = texte.trim();
+  if (!coeur) return texte;
+  const exact = INDEX.get(cle(coeur));
+  let en = exact ?? coeur;
+  // Une phrase entière écrite par le serveur reste en français : mieux que moitié-moitié.
+  if (!exact && coeur.length <= 90) for (const [motif, par] of MOTIFS) en = en.replace(motif, (...m) => par(...(m as string[])));
+  return en === coeur ? texte : texte.replace(coeur, () => en);
+}
