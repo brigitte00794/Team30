@@ -7,7 +7,7 @@
 | **Team Name** | Team 30 |
 | **Builders (2)** | Brigitte, product and frontend ([@brigitte00794](https://github.com/brigitte00794)) · Stéphane, backend and rules ([@Steph125](https://github.com/Steph125)) |
 | **Live App URL** | **[team30-alpha.vercel.app](https://team30-alpha.vercel.app)** |
-| **Demo Link** | **[Watch the demo video (1 min 46)](https://team30-alpha.vercel.app/demo.mp4)** · or [try it yourself in 60 seconds](#3-test-it-in-60-seconds) |
+| **Demo Link** | **[Watch the demo video (2 min)](https://team30-alpha.vercel.app/demo.mp4)** · or [try it yourself in 60 seconds](#3-test-it-in-60-seconds) |
 | **AI Orchestration Chart** | [Section 5](#5-how-we-built-it-with-ai) · [PNG](./assets/ai-orchestration.png) |
 
 > **Judge access:** no login, no setup. Tap **EN** at the top right for English. What the technician says stays in French, because it is the evidence.
