@@ -98,7 +98,7 @@ function Tableau({ details }: { details: DetailsIndicateur }) {
     return (
       <p className="text-gris">
         Aucune ligne à afficher.
-        {MAQUETTE && " En maquette, les lignes sources ne sont pas chargées : elles viendront du serveur."}
+        {MAQUETTE && " Indisponible avec les données d'exemple."}
       </p>
     );
   }

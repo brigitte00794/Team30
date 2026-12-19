@@ -147,7 +147,7 @@ export function EcranBureau() {
             </select>
           </label>
           {MAQUETTE ? (
-            <span className="text-sm text-gris">Export CSV : arrive avec le serveur</span>
+            <span className="text-sm text-gris">Export indisponible avec les données d&apos;exemple</span>
           ) : (
             <a href={URL_EXPORT_FACTURES} download className="inline-flex h-11 items-center gap-2 rounded-lg border border-encre px-4 text-sm font-semibold">
               <Download className="size-4" aria-hidden />

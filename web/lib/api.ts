@@ -1,4 +1,5 @@
 // Tous les appels au serveur passent par ici, en chemin relatif : next.config.ts redirige /api vers le back.
+import { presenter } from "./presentation";
 import type {
   Action,
   Bon,
@@ -23,7 +24,7 @@ export const AUJOURDHUI = "2026-12-01";
 /** Export CSV des factures approuvées ou automatiques (servi par le back). */
 export const URL_EXPORT_FACTURES = "/api/export/factures.csv";
 
-const PANNE = "Le serveur ne répond pas. Vérifiez votre connexion et réessayez.";
+const PANNE = "Le service ne répond pas. Vérifiez votre connexion et réessayez.";
 
 async function appeler<T>(chemin: string, corps?: unknown): Promise<T> {
   let r: Response;
@@ -38,7 +39,7 @@ async function appeler<T>(chemin: string, corps?: unknown): Promise<T> {
   if (r.status === 429) throw new Error("Trop de demandes en même temps. Réessayez dans une minute.");
   const type = r.headers.get("content-type") ?? "";
   if (!r.ok || !type.includes("json")) throw new Error(PANNE);
-  return r.json();
+  return presenter((await r.json()) as T);
 }
 
 // La condition est écrite en entier ici pour que les exemples soient retirés du site en production.

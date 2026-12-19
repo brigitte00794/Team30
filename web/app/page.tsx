@@ -40,7 +40,9 @@ export default function Accueil() {
         </ul>
       </nav>
 
-      <p className="mt-auto pt-12 text-sm text-gris">Brévane Froid &amp; Cuisine est une entreprise fictive. Projet réalisé au hackathon Kaoly, le 19 décembre 2026.</p>
+      <p className="mt-auto pt-12 text-sm text-gris">Brévane Froid &amp; Cuisine est une entreprise fictive. Projet réalisé au hackathon Kaoly, le 19 décembre 2026.{" "}
+        <Link href="/confidentialite" className="whitespace-nowrap underline underline-offset-4">Confidentialité et mentions légales</Link>
+      </p>
     </main>
   );
 }

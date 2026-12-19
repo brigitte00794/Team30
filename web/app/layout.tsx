@@ -19,7 +19,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="fr" className={`${titre.variable} ${texte.variable} antialiased`}>
       <body className="flex h-dvh flex-col">
-        {MAQUETTE && <p className="bg-encre px-4 py-1.5 text-center text-sm text-white">Données d&apos;exemple : le serveur n&apos;est pas branché</p>}
+        {MAQUETTE && <p className="bg-encre px-4 py-1.5 text-center text-sm text-white">Données d&apos;exemple</p>}
         <Langue />
         {children}
       </body>

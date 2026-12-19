@@ -8,11 +8,13 @@ import { Question } from "@/components/question";
 import { Compris } from "@/components/tech/compris";
 import { TexteCite } from "@/components/texte-cite";
 import { annulerBon, AUJOURDHUI, envoyerBon, listerExemples, repondre } from "@/lib/api";
+import { type Champ, manques, phraseReponse, QUESTIONS, recit } from "@/lib/dialogue";
 import { jourCourt, trierDecisions } from "@/lib/format";
 import type { Question as TypeQuestion, ReponseBon, Technicien, Visite } from "@/lib/types";
 import { useDictee } from "@/lib/use-dictee";
 import { useDonnees } from "@/lib/use-donnees";
 
+type Message = { de: "dicte" | "moi"; texte: string };
 type Envoi = { texte: string; secondes: number | null };
 const rang = (i: number) => ({ "--rang": i }) as CSSProperties;
 /** Temps écoulé depuis le début de la dictée, lu au moment de l'envoi (jamais pendant le rendu). */
@@ -40,6 +42,11 @@ export function Conversation({
   const [repondues, setRepondues] = useState<{ question: string; reponse: string }[]>([]);
   const [occupe, setOccupe] = useState(false);
   const [erreur, setErreur] = useState("");
+  // Avant l'envoi : Dicte complète le récit, une question à la fois.
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [morceaux, setMorceaux] = useState<string[]>([]);
+  const [attendu, setAttendu] = useState<Champ | null>(null);
+  const finMessages = useRef<HTMLDivElement>(null);
   const dictee = useDictee(setTexte);
   const exemples = useDonnees(listerExemples, "exemples");
   const champ = useRef<HTMLTextAreaElement>(null);
@@ -72,10 +79,54 @@ export function Conversation({
     bulle.current?.scrollIntoView({ block: "start", behavior: reduit ? "auto" : "smooth" });
   }, [decide]);
 
+  useEffect(() => {
+    if (messages.length > 0) finMessages.current?.scrollIntoView({ block: "end" });
+  }, [messages]);
+
+  /** Ce que dit le technicien : une réponse à la question en cours, ou le début d'un bon. */
+  function dire(brut: string) {
+    const t = brut.trim();
+    if (!t || occupe) return;
+    if (dictee.ecoute) dictee.arreter();
+    setErreur("");
+    let suite = [...morceaux, t];
+    if (attendu) {
+      // Il a pu répondre à autre chose, ou à tout d'un coup : on regarde d'abord si le récit avance.
+      const phrase = phraseReponse(attendu, t);
+      const avance = manques(recit(suite), visite !== null).length < manques(recit(morceaux), visite !== null).length;
+      if (phrase) suite = [...morceaux, phrase];
+      else if (!avance) {
+        setMessages((m) => [...m, { de: "moi", texte: t }, { de: "dicte", texte: QUESTIONS[attendu].relance }]);
+        setTexte("");
+        return;
+      }
+    }
+    const reste = manques(recit(suite), visite !== null);
+    if (reste.length === 0) {
+      envoyer(recit(suite));
+      return;
+    }
+    const premier = messages.length === 0;
+    const accueil = premier ? (recit(suite) === "" ? "Bonjour ! Racontez-moi votre intervention." : "Merci. Il me manque une information.") : null;
+    setMorceaux(suite);
+    setAttendu(reste[0]);
+    setMessages((m) => [
+      ...m,
+      { de: "moi", texte: t },
+      ...(accueil ? [{ de: "dicte" as const, texte: accueil }] : []),
+      { de: "dicte", texte: QUESTIONS[reste[0]].texte },
+    ]);
+    setTexte("");
+  }
+
   async function envoyer(brut: string) {
     const t = brut.trim();
     if (!t || occupe) return;
     if (dictee.ecoute) dictee.arreter();
+    setTexte(t);
+    setMessages([]);
+    setMorceaux([]);
+    setAttendu(null);
     const ms = dureeDictee.current ?? (debutDictee.current !== null ? depuis(debutDictee.current) : null);
     debutDictee.current = null;
     dureeDictee.current = null;
@@ -135,6 +186,9 @@ export function Conversation({
     setRepondues([]);
     setErreur("");
     setTexte("");
+    setMessages([]);
+    setMorceaux([]);
+    setAttendu(null);
   }
 
   function basculerMicro() {
@@ -164,6 +218,8 @@ export function Conversation({
       ? [visite.machine_libelle, visite.creneau.replace("-", " – ")].filter(Boolean).join(" · ")
       : "Dites le nom du client : Dicte le retrouve.";
   const exemplesPrets = exemples.etat.statut === "pret" ? exemples.etat.donnees : [];
+  // Sans client, machine ou pièce sûrs, une décision n'aurait pas de sens. La plaque, elle, peut attendre.
+  const bloquantes = reponse?.questions.filter((x) => x.id !== "plaque") ?? [];
   const message = dictee.erreur || erreur;
 
   return (
@@ -196,7 +252,29 @@ export function Conversation({
       </div>
 
       <main aria-live="polite" className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-6 pt-4">
-        {!envoi && (
+        {messages.length > 0 && (
+          <div className="space-y-2">
+            {messages.map((m, i) =>
+              m.de === "dicte" ? (
+                <p key={i} className="arrive mr-10 w-fit rounded-[18px] rounded-bl-md border border-trait bg-carte px-4 py-3 text-[17px] leading-snug">{m.texte}</p>
+              ) : (
+                <blockquote key={i} className="ml-auto w-fit max-w-[80%] rounded-[18px] rounded-br-md bg-encre px-4 py-2.5 text-[17px] leading-snug text-papier">{m.texte}</blockquote>
+              ),
+            )}
+            {attendu && QUESTIONS[attendu].choix.length > 0 && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {QUESTIONS[attendu].choix.map((c) => (
+                  <button key={c} type="button" onClick={() => dire(c)} className="min-h-12 rounded-full border border-encre bg-carte px-4 text-[15px] font-semibold">
+                    {c}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div ref={finMessages} />
+          </div>
+        )}
+
+        {!envoi && messages.length === 0 && (
           <div className="space-y-6 pt-2">
             <div>
               <h1 className="font-titre text-[36px] leading-[1.05] text-balance">Racontez votre intervention.</h1>
@@ -247,30 +325,41 @@ export function Conversation({
 
         {reponse && (
           <>
-            <Compris key={reponse.bon.id} bon={reponse.bon} occupe={occupe} onCorriger={corriger} />
-            {reponse.bon.texte_en && (
-              <p lang="en" data-langue className="text-[15px] italic text-gris">
-                “{reponse.bon.texte_en}”
-              </p>
-            )}
-            <p className="pt-2 text-sm text-gris">
-              <span className="font-titre text-lg text-encre">Dicte</span> a décidé :
-            </p>
-            <ul className="space-y-3">
-              {trierDecisions(reponse.decisions).map((d, i) => (
-                <li key={d.id} className="arrive" style={rang(i)}>
-                  <CarteDecision decision={d} />
-                </li>
-              ))}
-            </ul>
             {repondues.map((r, i) => (
               <div key={i} className="space-y-2">
                 <p className="mr-10 rounded-[18px] rounded-bl-md border border-trait bg-carte px-4 py-3 text-[15px]">{r.question}</p>
                 <p className="ml-auto w-fit max-w-[80%] rounded-[18px] rounded-br-md bg-encre px-4 py-2.5 text-[15px] text-papier">{r.reponse}</p>
               </div>
             ))}
-            {reponse.questions.map((q) => (
-              <div key={q.id} className="arrive" style={rang(reponse.decisions.length)}>
+            {/* Tant qu'on ne sait pas chez qui, sur quoi ou avec quelle pièce, on ne montre aucune décision. */}
+            {bloquantes.length === 0 && (
+              <>
+                <Compris key={reponse.bon.id} bon={reponse.bon} occupe={occupe} onCorriger={corriger} />
+                {reponse.bon.texte_en && (
+                  <p lang="en" data-langue className="text-[15px] italic text-gris">
+                    “{reponse.bon.texte_en}”
+                  </p>
+                )}
+                {reponse.bon.client.ref === null ? (
+                  <p className="rounded-carte border border-trait bg-carte p-4">Sans le client, je ne décide rien. Touchez « Corriger » et ajoutez son nom, ou le bureau s&apos;en chargera.</p>
+                ) : (
+                  <>
+                    <p className="pt-2 text-sm text-gris">
+                      <span className="font-titre text-lg text-encre">Dicte</span> a décidé :
+                    </p>
+                    <ul className="space-y-3">
+                      {trierDecisions(reponse.decisions).map((d, i) => (
+                        <li key={d.id} className="arrive" style={rang(i)}>
+                          <CarteDecision decision={d} />
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </>
+            )}
+            {(bloquantes.length > 0 ? bloquantes.slice(0, 1) : reponse.questions).map((q) => (
+              <div key={q.id} className="arrive" style={rang(bloquantes.length > 0 ? 0 : reponse.decisions.length)}>
                 <Question question={q} occupe={occupe} surReponse={(valeur, libelle) => repondreA(q, valeur, libelle)} />
               </div>
             ))}
@@ -297,7 +386,7 @@ export function Conversation({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              envoyer(texte);
+              dire(texte);
             }}
           >
             {(ecrire || texte) && (
@@ -357,7 +446,7 @@ export function Conversation({
               <button
                 type="button"
                 onClick={() => blocExemples.current?.scrollIntoView({ block: "start", behavior: "smooth" })}
-                disabled={envoi !== null || exemplesPrets.length === 0}
+                disabled={envoi !== null || messages.length > 0 || exemplesPrets.length === 0}
                 className="min-h-12 min-w-[88px] text-right text-[15px] font-semibold disabled:invisible"
               >
                 Exemples
@@ -370,6 +459,12 @@ export function Conversation({
                   ? "Touchez le micro et parlez"
                   : "Pas de dictée sur ce navigateur : écrivez votre bon"}
             </p>
+            {!dictee.ecoute && (
+              <p className="mt-1 text-center text-xs text-gris">
+                <span>Démo publique : pas de vraies données personnelles.</span>{" "}
+                <Link href="/confidentialite" className="underline underline-offset-2">Confidentialité</Link>
+              </p>
+            )}
           </form>
         )}
       </footer>

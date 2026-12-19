@@ -99,7 +99,7 @@ export function DetailDecision({
           <ul className="mt-3 space-y-1 text-sm text-gris">
             {d.preuves.map((p) => (
               <li key={p.source + p.cle}>
-                Preuve · {p.source} · {p.cle} : {p.valeur}
+                {p.source} · {p.cle} : {p.valeur}
               </li>
             ))}
           </ul>

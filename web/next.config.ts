@@ -13,7 +13,23 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   async rewrites() {
-    return api ? [{ source: "/api/:path*", destination: `${api}/api/:path*` }] : [];
+    // Seulement les routes utiles aux écrans : les routes techniques ne sont pas exposées sur le site.
+    const routes = ["techniciens", "exemples", "bons", "file", "decisions", "direction", "export"];
+    return api ? routes.map((r) => ({ source: `/api/${r}/:path*`, destination: `${api}/api/${r}/:path*` })) : [];
+  },
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "microphone=(self), camera=(), geolocation=()" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" },
+        ],
+      },
+    ];
   },
   turbopack: {
     rules: {

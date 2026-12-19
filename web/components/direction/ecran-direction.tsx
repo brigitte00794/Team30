@@ -103,7 +103,7 @@ function Tableau({ direction, onOuvrir }: { direction: Direction; onOuvrir: (c: 
               <strong className="tabular-nums">
                 <Compteur chiffre={{ valeur: lot.exacts_pct, unite: "pourcent" }} delai={450} />
               </strong>{" "}
-              des cas. <span className="text-gris">Mode : {lot.mode === "modele" ? "modèle" : "règles, sans modèle"}.</span>
+              des cas. <span className="text-gris">Lecture {lot.mode === "modele" ? "par l'IA" : "par règles"}.</span>
             </p>
             <button
               type="button"
@@ -130,8 +130,8 @@ function Tableau({ direction, onOuvrir }: { direction: Direction; onOuvrir: (c: 
 
       <p className="text-[13px] text-gris">
         {MAQUETTE
-          ? "Maquette : chiffres repris de la maquette d'écran, en attendant le calcul du serveur."
-          : `Premier passage sur les exports au ${dateLongue(direction.date_donnees)}. Chaque chiffre est calculé par le serveur à partir des exports : touchez-le pour voir ses lignes sources.`}
+          ? "Données d'exemple."
+          : `Premier passage sur les exports au ${dateLongue(direction.date_donnees)}. Chaque chiffre est calculé à partir de ces exports : touchez-le pour voir ses lignes sources.`}
       </p>
     </>
   );

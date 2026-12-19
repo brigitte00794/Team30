@@ -1,3 +1,5 @@
+import { CLAUSES } from "./presentation.ts";
+
 // Traduction de l'interface pour le jury. L'application est écrite en français ; ce fichier ne sert que
 // si on choisit « EN ». Les mots du technicien ne passent jamais par ici (voir components/langue.tsx).
 
@@ -9,7 +11,10 @@ const MOTS: Record<string, string> = {
   "Valider les cas douteux en un clic": "Approve unclear cases in one click",
   "Voir l'argent perdu et ce qu'on récupère": "See the money lost and what can be recovered",
   "Brévane Froid & Cuisine est une entreprise fictive. Projet réalisé au hackathon Kaoly, le 19 décembre 2026.": "Brévane Froid & Cuisine is a fictional company. Built at the Kaoly hackathon on 19 December 2026.",
-  "Données d'exemple : le serveur n'est pas branché": "Sample data: the server is not connected",
+  "Données d'exemple": "Sample data", "Données d'exemple.": "Sample data.",
+  "Confidentialité et mentions légales": "Privacy and legal notice", Confidentialité: "Privacy", "Démo publique : pas de vraies données personnelles.": "Public demo: no real personal data.",
+  "Cette page n'existe pas.": "This page does not exist.", "Retour à l'accueil": "Back to home",
+  "Grille tarifaire 2026": "2026 price list", "Conditions des contrats 2026": "2026 contract terms", "Garanties des fabricants": "Manufacturer warranties", "Obligations fluides 2026": "2026 refrigerant rules",
   // Technicien
   "Qui êtes-vous ?": "Who are you?", "Votre journée s'ouvre ensuite. Le téléphone s'en souviendra.": "Your day opens next. The phone will remember you.",
   "Chargement des techniciens…": "Loading technicians…", "Aucun technicien dans cette agence.": "No technician in this branch.",
@@ -33,13 +38,22 @@ const MOTS: Record<string, string> = {
   "C'est quel client ?": "Which customer is it?", "C'est quelle machine ?": "Which machine is it?", Autre: "Other",
   "Tu peux me dire la charge et le fluide sur la plaque ?": "Can you read me the refrigerant and charge on the plate?", "Plaque illisible": "Plate not readable",
   "Quelle est la charge de gaz sur la plaque, en kg ?": "What is the refrigerant charge on the plate, in kg?",
+  "Sans le client, je ne décide rien. Touchez « Corriger » et ajoutez son nom, ou le bureau s'en chargera.": "Without the customer, I decide nothing. Tap “Correct” and add the name, or the office will handle it.",
+  "Bonjour ! Racontez-moi votre intervention.": "Hello! Tell me about the job.", "Merci. Il me manque une information.": "Thank you. I need one more detail.",
+  "Vous étiez chez quel client ?": "Which customer were you at?", "Qu'avez-vous fait, et sur quelle machine ?": "What did you do, and on which machine?",
+  "Combien de temps êtes-vous resté sur place ?": "How long were you on site?", "Et maintenant, ça marche ?": "Does it work now?",
+  "Je n'ai pas compris le client. Dites juste son nom, par exemple « Le Comptoir du Coin Gare 48 ».": "I did not catch the customer. Just say the name, for example “Le Comptoir du Coin Gare 48”.",
+  "Je n'ai pas compris le travail. Par exemple : « J'ai changé la pompe du lave-vaisselle ».": "I did not catch the work done. For example: “I replaced the dishwasher pump”.",
+  "Je n'ai pas compris le temps. Par exemple : « 1 h 20 » ou « 45 minutes ».": "I did not catch the time. For example: “1 h 20” or “45 minutes”.",
+  "Dites-moi si la machine est réparée, ou ce qu'il manque.": "Tell me whether the machine is fixed, or what is missing.",
+  "Le client était absent": "The customer was not there", "1 heure": "1 hour", "2 heures": "2 hours", "Oui, c'est réparé": "Yes, it is fixed", "Il manque une pièce": "A part is missing", "Non, toujours en panne": "No, still broken", "Il faut un devis": "A quote is needed",
   // Décisions
   Fait: "Done", "À valider": "To approve", Bloqué: "Blocked", "Pourquoi ?": "Why?", Offert: "Free", HT: "excl. VAT", Brouillon: "Draft", "· non envoyé": "· not sent",
-  Copier: "Copy", Copié: "Copied", "Copie impossible": "Cannot copy", Facture: "Invoice", "Contrôle de fuite": "Leak check", "Message au client": "Message to the customer",
+  Copier: "Copy", Copié: "Copied", "Copie impossible": "Cannot copy", Facture: "Invoice", "Contrôle de fuite": "Leak check", "Contrôle d'étanchéité à proposer": "Leak check to offer", "Message au client": "Message to the customer",
   Déplacement: "Travel", "Main-d'œuvre": "Labour",
   // Bureau
   Tout: "All", Factures: "Invoices", Garanties: "Warranties", Pièces: "Parts", Fluides: "Refrigerants", Contrats: "Contracts", Devis: "Quotes", Messages: "Messages",
-  "Toutes les agences": "All branches", "Export CSV : arrive avec le serveur": "CSV export: comes with the server", "Exporter les factures (CSV)": "Export invoices (CSV)",
+  "Toutes les agences": "All branches", "Export indisponible avec les données d'exemple": "Export not available with sample data", "Exporter les factures (CSV)": "Export invoices (CSV)",
   "Chargement de la file…": "Loading the queue…", "Rien à valider.": "Nothing to approve.", "Toutes les décisions de cette vue sont traitées.": "Every decision in this view has been handled.",
   "Ce que le technicien a dit": "What the technician said", Client: "Customer", Machine: "Machine", "Non retrouvé": "Not found", "Non retrouvée": "Not found", Aucune: "None",
   "Pourquoi en attente": "Why it is waiting", "Traité seul": "Handled automatically", Approuver: "Approve", Refuser: "Reject", "J / K : décision suivante / précédente": "J / K: next / previous decision",
@@ -54,7 +68,7 @@ const MOTS: Record<string, string> = {
   "Lot de contrôle": "Control sample", "des cas.": "of cases.", "Voir les écarts": "See the differences", "Pas encore calculé.": "Not calculated yet.", "Pas encore mesuré.": "Not measured yet.",
   "Lignes sources": "Source rows", Fermer: "Close", "Chargement des lignes…": "Loading rows…",
   // Erreurs
-  "Le serveur ne répond pas. Vérifiez votre connexion et réessayez.": "The server is not responding. Check your connection and try again.",
+  "Le service ne répond pas. Vérifiez votre connexion et réessayez.": "The service is not responding. Check your connection and try again.",
   "Trop de demandes en même temps. Réessayez dans une minute.": "Too many requests. Try again in a minute.",
 };
 
@@ -86,7 +100,11 @@ const MOTIFS: [RegExp, (...m: string[]) => string][] = [
 ];
 
 const cle = (s: string) => s.replace(/’/g, "'").replace(/[\s\u202f\u00a0]+/g, " ").trim();
-const INDEX = new Map(Object.entries(MOTS).map(([fr, en]) => [cle(fr), en]));
+const clauseAnglaise = (en: string) => (en.startsWith("|") ? en.split("|").map((c) => c.trim()).filter(Boolean).join(" · ") : en.replace(/ \(`[^`]*`\)/, ""));
+const INDEX = new Map([
+  ...Object.entries(MOTS).map(([fr, en]) => [cle(fr), en] as const),
+  ...CLAUSES.map(([en, fr]) => [cle(fr), clauseAnglaise(en)] as const),
+]);
 
 /** Le texte anglais, ou le texte reçu si on n'a pas de traduction sûre. */
 export function enAnglais(texte: string): string {
