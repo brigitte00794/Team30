@@ -5,7 +5,7 @@ Rôles : **S** Stéphane, **B** Brigitte. Priorité : **P1** indispensable, **P2
   - Test : `backend/tests/test_health.py`
   - _Exigences : SOC-1.1, SOC-1.4_
   - 15 min · S · P1
-- [ ] 1.2 `Dockerfile` deux étapes + déploiement Railway (ou Render) branché sur `main` ; URL testée en navigation privée
+- [x] 1.2 `Dockerfile` deux étapes + déploiement Railway (ou Render) branché sur `main` ; URL testée en navigation privée
   - _Exigences : SOC-1.2, SOC-1.3, SOC-3.2_
   - 25 min · S · P1 · **avant 11 h 45**
 - [ ] 1.3 Squelette Vite + React + Tailwind dans `frontend/` qui affiche « Dicte » et l'état de `/api/health`
