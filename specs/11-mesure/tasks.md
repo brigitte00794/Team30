@@ -4,7 +4,7 @@
   - Test : propriété P1
   - _Exigences : MES-1.1, MES-1.2, MES-1.3, MES-1.4_
   - 35 min · S · P2
-- [ ] 2.1 `a_facturer_lundi()` et `garanties_reclamables()`
+- [x] 2.1 `a_facturer_lundi()` et `garanties_reclamables()`
   - _Exigences : MES-2.1, MES-2.2_
   - 20 min · S · P2
 - [ ] 3.1 Lot de contrôle de 50 bons lyonnais (mode indiqué) + `/api/exemples`

@@ -128,3 +128,59 @@ def test_details_pagines(api, fuite):
 
 def test_details_indicateur_inconnu(api):
     assert api.get("/api/direction/inconnu/details").status_code == 404
+
+
+# --- 2.1 À facturer lundi : moins de six semaines, encore facturable (MES-2.1) ---------------------
+
+@pytest.fixture(scope="module")
+def lundi(base):
+    con, index = base
+    return mesure.a_facturer_lundi(con, index, JOUR)
+
+
+def test_a_facturer_lundi(base, lundi, fuite):
+    con, index = base
+    indicateur, details = lundi
+    assert details
+    for d in details:
+        assert d["facture"] is None and d["montant_cents"] > 0
+        assert SEUIL <= date.fromisoformat(d["date"]) <= JOUR
+        assert date.fromisoformat(d["date_limite"]) == date.fromisoformat(d["date"]) + timedelta(days=42)
+    assert [d["montant_cents"] for d in details] == sorted((d["montant_cents"] for d in details), reverse=True)
+    assert indicateur["montant_cents"] == sum(d["montant_cents"] for d in details)
+    assert {d["id"] for d in details}.isdisjoint({d["id"] for d in fuite[1]})
+    passages = {p.id: p for p in mesure.passages(con)}
+    pieces = mesure.pieces_posees(con)
+    for d in details[:10]:                                    # la facture calculée est celle de la spec 04
+        assert mesure.valoriser(passages[d["id"]], pieces, index).montant_cents == d["montant_cents"]
+
+
+# --- 2.1 Garanties encore réclamables : pièce posée il y a moins de 60 jours (MES-2.2) ------------
+
+@pytest.fixture(scope="module")
+def garanties(base):
+    con, index = base
+    return mesure.garanties_reclamables(con, index, JOUR)
+
+
+def test_garanties_reclamables(base, garanties):
+    con, _ = base
+    indicateur, details = garanties
+    assert details
+    deja = set(con.execute("SELECT intervention_id, ref_piece FROM garanties_constructeur").fetchall())
+    for d in details:
+        assert JOUR - timedelta(days=60) <= date.fromisoformat(d["date"]) <= JOUR
+        assert date.fromisoformat(d["date_limite"]) >= JOUR
+        assert (d["id"], d["ref_piece"]) not in deja           # jamais une pièce déjà réclamée
+        assert d["marque"] and d["montant_cents"] > 0
+    assert indicateur["montant_cents"] == sum(d["montant_cents"] for d in details)
+    assert indicateur["nb_lignes"] == len(details)
+
+
+def test_garanties_deja_deposees(base, garanties):
+    con, _ = base
+    indicateur, _ = garanties
+    total, acceptees, avoirs = con.execute(
+        "SELECT count(*), count(*) FILTER (WHERE statut = 'acceptée'), sum(avoir_cents) FROM garanties_constructeur"
+    ).fetchone()
+    assert indicateur["deposees"] == {"total": total, "acceptees": acceptees, "avoirs_cents": avoirs}

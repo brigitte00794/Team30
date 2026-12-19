@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from .decisions.facture import decider_facture
+from .decisions.garantie import DELAI_RECLAMATION_JOURS, decider_garantie
 from .modeles import (Bon, Clause, ClientResolu, ContratBon, ContratResolu, Decision, MachineResolue, PieceBon,
                       PieceResolue, Resolution)
 
@@ -102,9 +103,20 @@ def bon_historique(p: Passage, pieces: list[tuple[str, int]], index) -> tuple[Bo
                                        prix_vente_cents=c.prix_vente_cents if c else 0, quantite=q, confiance=1.0))
     res = Resolution(agence=p.agence, type_intervention=p.type, date=p.date,
                      client=ClientResolu(ref=p.client_ref, nom=p.client_nom, confiance=1.0),
-                     machine=MachineResolue(id=p.equipement_id, confiance=1.0), pieces=pieces_res,
+                     machine=_machine(p.equipement_id, index), pieces=pieces_res,
                      contrat=ContratResolu(id=p.contrat_id, formule=p.formule, confiance=1.0))
     return bon, res
+
+
+def _machine(equipement_id: str | None, index) -> MachineResolue:
+    """La fiche du parc de la machine (marque, mise en service, n° de série), utile à la garantie (spec 05)."""
+    m = index.machine(equipement_id) if equipement_id else None
+    if m is None:                     # bons lyonnais : machine décrite en texte libre, hors parc
+        return MachineResolue(id=equipement_id, confiance=1.0)
+    return MachineResolue(id=m.equipement_id, type=m.type, marque=m.marque, modele=m.modele,
+                          localisation=m.localisation, date_mise_en_service=m.date_mise_en_service,
+                          numero_serie=m.numero_serie, fluide=m.fluide, charge_kg=m.charge_kg,
+                          dernier_controle=m.dernier_controle, confiance=1.0)
 
 
 def valoriser(p: Passage, pieces: dict, index) -> Decision | None:
@@ -222,9 +234,89 @@ def factures_a_tort(con, index, jour: date) -> tuple[dict, list[dict]]:
     }, details
 
 
+# --- 2.1 Ce qu'on peut encore rattraper lundi ---------------------------------------------------
+
+def a_facturer_lundi(con, index, jour: date) -> tuple[dict, list[dict]]:
+    """Interventions terminées non facturées de moins de six semaines : encore facturables (MES-2.1).
+
+    Chaque ligne porte la facture calculée par la spec 04 et sa date limite (six semaines après le passage).
+    """
+    seuil = jour - timedelta(days=DELAI_FACTURATION_JOURS)
+    pieces = pieces_posees(con)
+    details = []
+    for p in passages(con):
+        if p.facture or not seuil <= p.date <= jour:
+            continue
+        decision = valoriser(p, pieces, index)
+        if decision is not None and decision.montant_cents:
+            ligne = _ligne(p, decision)
+            ligne["date_limite"] = (p.date + timedelta(days=DELAI_FACTURATION_JOURS)).isoformat()
+            details.append(ligne)
+    details = _trier(details)
+    total = sum(d["montant_cents"] for d in details)
+    par_agence = {}
+    for d in details:
+        a = par_agence.setdefault(d["agence"], {"n": 0, "montant_cents": 0})
+        a["n"] += 1
+        a["montant_cents"] += d["montant_cents"]
+    return {
+        "valeur": total, "unite": "centimes HT", "montant_cents": total, "nb_lignes": len(details),
+        "seuil": seuil.isoformat(), "clause": CLAUSE_SIX_SEMAINES.model_dump(),
+        "periode": f"du {seuil.isoformat()} au {jour.isoformat()}",
+        "methode": "Interventions terminées sans facture depuis moins de six semaines, chiffrées par les règles de "
+                   "facturation (spec 04) ; les plus gros montants d'abord, chacune avec sa date limite.",
+        "sources": "interventions_idf.csv, interventions_lyon.csv, factures_idf_sage.csv, factures_lyon_ebp.csv",
+        "par_agence": par_agence,
+    }, details
+
+
+def garanties_reclamables(con, index, jour: date) -> tuple[dict, list[dict]]:
+    """Pièces posées depuis moins de 60 jours, réclamables au fabricant selon la spec 05 (MES-2.2).
+
+    Une pièce déjà réclamée (garanties_constructeur.csv) n'est jamais proposée une deuxième fois.
+    """
+    debut = jour - timedelta(days=DELAI_RECLAMATION_JOURS)
+    deja = set(con.execute("SELECT intervention_id, ref_piece FROM garanties_constructeur").fetchall())
+    pieces = pieces_posees(con)
+    details = []
+    for p in passages(con):
+        if not (debut <= p.date <= jour and p.id in pieces):
+            continue
+        bon, res = bon_historique(p, pieces[p.id], index)
+        for decision in decider_garantie(bon, res, jour, deja):
+            ref = next(pr.cle for pr in decision.preuves if pr.source == "catalogue_pieces.csv")
+            date_limite = next(pr.valeur for pr in decision.preuves if pr.cle == "date_limite")
+            details.append({"id": p.id, "agence": p.agence, "date": p.date.isoformat(), "client_ref": p.client_ref,
+                            "client_nom": p.client_nom, "machine": p.equipement_id, "marque": res.machine.marque,
+                            "ref_piece": ref, "montant_cents": decision.montant_cents, "date_limite": date_limite,
+                            "issue": decision.issue, "motif": decision.motif})
+    details = _trier(details)
+    total = sum(d["montant_cents"] for d in details)
+    par_marque = {}
+    for d in details:
+        m = par_marque.setdefault(d["marque"], {"n": 0, "montant_cents": 0})
+        m["n"] += 1
+        m["montant_cents"] += d["montant_cents"]
+    nb, acceptees, avoirs = con.execute(
+        """SELECT count(*), count(*) FILTER (WHERE statut = 'acceptée'), coalesce(sum(avoir_cents), 0)
+           FROM garanties_constructeur"""
+    ).fetchone()
+    return {
+        "valeur": total, "unite": "centimes HT", "montant_cents": total, "nb_lignes": len(details),
+        "periode": f"pièces posées du {debut.isoformat()} au {jour.isoformat()}",
+        "methode": "Pièces posées depuis moins de 60 jours sur une machine encore sous garantie fabricant, "
+                   "éligibles selon les règles de garantie (spec 05) et jamais réclamées ; montant réclamable = "
+                   "prix d'achat de la pièce + forfait main-d'œuvre.",
+        "sources": "pieces_utilisees.csv, parc_equipements.csv, catalogue_pieces.csv, garanties_constructeur.csv",
+        "par_marque": par_marque,
+        "deposees": {"total": nb, "acceptees": acceptees, "avoirs_cents": avoirs},
+    }, details
+
+
 # --- Tous les indicateurs, calculés une fois par jour et gardés en mémoire --------------------------
 
-INDICATEURS = {"fuite": fuite, "factures_a_tort": factures_a_tort}
+INDICATEURS = {"fuite": fuite, "factures_a_tort": factures_a_tort, "a_facturer_lundi": a_facturer_lundi,
+               "garanties": garanties_reclamables}
 
 _cache: dict[date, dict] = {}
 _verrou = threading.Lock()
