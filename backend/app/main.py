@@ -11,9 +11,10 @@ from datetime import date
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel
 from fastapi.responses import FileResponse, HTMLResponse
 
-from . import donnees, llm, retrouver
+from . import donnees, llm, retrouver, validation
 from .config import reglages
 
 journal = logging.getLogger("dicte")
@@ -85,6 +86,24 @@ def visites_du_jour(matricule: str, jour: date | None = Query(None, alias="date"
     if donnees.technicien(con, matricule) is None:
         raise HTTPException(status_code=404, detail=f"Technicien inconnu : {matricule}")
     return [asdict(v) for v in donnees.visites(con, matricule, jour or reglages().dicte_aujourdhui)]
+
+
+class DemandeBon(BaseModel):
+    technicien: str                 # matricule (E059) ou initiales
+    texte: str                      # ce que le technicien a dicté
+    planif_id: str | None = None    # visite planifiée choisie dans la liste du jour
+
+
+@app.post("/api/bons")
+def creer_bon(demande: DemandeBon) -> dict:
+    """Le technicien envoie son bon : {bon, questions, decisions} (CONTRAT-API, specs 02 à 10)."""
+    if not demande.texte.strip():
+        raise HTTPException(status_code=422, detail="Le texte du bon est vide")
+    con = base()
+    try:
+        return validation.traiter_bon(con, etat["index"], demande.technicien, demande.texte, demande.planif_id)
+    except LookupError as erreur:
+        raise HTTPException(status_code=404, detail=str(erreur))
 
 
 # Page affichée tant que le front n'est pas construit : elle dit la vérité, sans faux résultat.

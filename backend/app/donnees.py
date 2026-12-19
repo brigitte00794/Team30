@@ -274,3 +274,11 @@ def visite(con, planif_id: str) -> Visite | None:
         [planif_id],
     ).fetchone()
     return Visite(*ligne) if ligne else None
+
+
+def date_prevue(con, planif_id: str) -> date | None:
+    """Jour prévu d'une visite planifiée (le bon dicté pour cette visite porte cette date)."""
+    ligne = con.execute(
+        "SELECT CAST(date_prevue AS DATE) FROM interventions_planifiees WHERE planif_id = ?", [planif_id]
+    ).fetchone()
+    return ligne[0] if ligne else None

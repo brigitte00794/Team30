@@ -11,7 +11,8 @@ from decimal import Decimal, InvalidOperation
 
 from rapidfuzz import fuzz, process
 
-from .comprendre import FAMILLES, REF_PIECE, SEUIL_SUR, _est_sur
+from . import donnees
+from .comprendre import FAMILLES, REF_PIECE, SEUIL_SUR, Lecture, PieceLue, _est_sur
 
 # --- 1.1 Index de recherche, construit une fois au démarrage -------------------------------------
 
@@ -297,3 +298,49 @@ def chercher_piece(index: Index, piece, machine: Machine | None, visites: list) 
         nouveaux = [candidat(r, s) for r, s in zip(refs, SCORES_PLUS_UTILISEES)]
     deja = {c.ref for c in candidats}
     return (candidats + [c for c in nouveaux if c.ref not in deja])[:3]
+
+
+# --- Tout ce qui a été retrouvé pour un bon ---------------------------------------------------------
+
+@dataclass
+class PieceRecherchee:
+    lue: PieceLue                      # ce que le technicien a dit (dont « manquante »)
+    candidats: list[Candidat]
+    choix: Candidat | None             # None : pas sûr → question
+
+
+@dataclass
+class Recherche:
+    """Ce que la spec 03 a retrouvé pour un bon.
+
+    PROVISOIRE : à la fusion de backend/app/modeles.py, retrouver() remplira l'objet Resolution de ce fichier
+    à partir de cette Recherche.
+    """
+    client: Candidat | None
+    machine: Candidat | None
+    pieces: list[PieceRecherchee]
+    contrat: donnees.Contrat | None
+    candidats_clients: list[Candidat]
+    candidats_machines: list[Candidat]
+    lecture: Lecture
+    visite: donnees.Visite | None      # visite planifiée choisie par le technicien, s'il y en a une
+
+
+def rechercher(con, index: Index, lecture: Lecture, texte: str, technicien, jour: date, visite=None) -> Recherche:
+    """Client, machine, pièces et contrat d'un bon (RES-1, RES-2) : la visite planifiée d'abord, sinon la recherche."""
+    visites = donnees.visites(con, technicien.matricule, jour)
+    if visite:                                                    # RES-1.1 : confiance 1,0
+        client, machine = depuis_planif(index, visite)
+        clients, machines = [client], [machine]
+    else:                                                         # RES-1.2 : planning, agence, tous
+        clients = chercher_client(index, lecture.client_mention, texte, visites, technicien.agence)
+        client = choisir(clients)
+        machines = chercher_machine(index, client.ref, lecture.machine_mention, visites) if client else []
+        machine = choisir(machines)
+    machine_du_parc = index.machine(machine.ref) if machine else None
+    pieces = []
+    for piece in lecture.pieces:
+        candidats = chercher_piece(index, piece, machine_du_parc, visites)
+        pieces.append(PieceRecherchee(piece, candidats, choisir(candidats)))
+    contrat = donnees.contrat_actif(con, client.ref if client else None, machine.ref if machine else None, jour)
+    return Recherche(client, machine, pieces, contrat, clients, machines, lecture, visite)
