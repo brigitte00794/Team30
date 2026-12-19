@@ -15,7 +15,13 @@ const nextConfig: NextConfig = {
   async rewrites() {
     // Seulement les routes utiles aux écrans : les routes techniques ne sont pas exposées sur le site.
     const routes = ["techniciens", "exemples", "bons", "file", "decisions", "direction", "export"];
-    return api ? routes.map((r) => ({ source: `/api/${r}/:path*`, destination: `${api}/api/${r}/:path*` })) : [];
+    // Deux règles par route : avec « :path* » seul, Vercel appelle « /api/bons/ » (barre en trop) et le back refuse.
+    return api
+      ? routes.flatMap((r) => [
+          { source: `/api/${r}`, destination: `${api}/api/${r}` },
+          { source: `/api/${r}/:path+`, destination: `${api}/api/${r}/:path+` },
+        ])
+      : [];
   },
   poweredByHeader: false,
   async headers() {

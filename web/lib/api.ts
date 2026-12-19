@@ -24,6 +24,8 @@ export const AUJOURDHUI = "2026-12-01";
 /** Export CSV des factures approuvées ou automatiques (servi par le back). */
 export const URL_EXPORT_FACTURES = "/api/export/factures.csv";
 
+/** Réponses techniques du serveur, qui ne diraient rien à un technicien. */
+const TECHNIQUES = ["Not Found", "Method Not Allowed", "Route inconnue"];
 const PANNE = "Le service ne répond pas. Vérifiez votre connexion et réessayez.";
 
 async function appeler<T>(chemin: string, corps?: unknown): Promise<T> {
@@ -42,7 +44,7 @@ async function appeler<T>(chemin: string, corps?: unknown): Promise<T> {
   if (!r.ok) {
     // Une action refusée dit pourquoi (« Client inconnu… », « Décision bloquée… ») : on le montre.
     const detail = type.includes("json") ? (await r.json().catch(() => null))?.detail : null;
-    throw new Error(r.status < 500 && typeof detail === "string" && detail !== "Not Found" ? texteClair(detail) : PANNE);
+    throw new Error(r.status < 500 && typeof detail === "string" && !TECHNIQUES.includes(detail) ? texteClair(detail) : PANNE);
   }
   if (!type.includes("json")) throw new Error(PANNE);
   return presenter((await r.json()) as T);
