@@ -7,6 +7,7 @@ ce que le modèle pourrait inventer de ce côté est ignoré à la validation.
 """
 import re
 import unicodedata
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 
@@ -158,6 +159,9 @@ FIN_MENTION_MACHINE = re.compile(r"\s+(?:ne|n['’]|qui|est|sur|a été|avait|fu
 FLUIDES = {"404A": "R404A", "134A": "R134a", "452A": "R452A", "449A": "R449A", "290": "R290", "744": "R744",
            "22": "R22", "410A": "R410A", "407C": "R407C", "507A": "R507A"}
 
+CHARGE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:kg|kilos?)\b", re.I)             # « 12,34 kg », « 0.9 kilo »
+FLUIDE = re.compile(r"\bR[- ]?(404A|134a|452A|449A|290|744|22|410A|407C|507A)\b", re.I)
+
 # Durées dites à l'oral.
 MOTS_HEURES = {"une": 1, "un": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5}
 MOTS_MINUTES = {"cinq": 5, "dix": 10, "quinze": 15, "vingt": 20, "vingt-cinq": 25, "trente": 30, "trente-cinq": 35,
@@ -267,9 +271,9 @@ def lire_par_regles(texte: str) -> Lecture:
         phrase = texte[debut:fin]
         if "plaque" not in phrase.lower():
             continue
-        if m := re.search(r"(\d+(?:[.,]\d+)?)\s*kg", phrase, re.I):
+        if m := CHARGE.search(phrase):
             retenir("charge_kg", Decimal(m.group(1).replace(",", ".")), m.group(0))
-        if m := re.search(r"\bR[- ]?(404A|134a|452A|449A|290|744|22|410A|407C|507A)\b", phrase, re.I):
+        if m := FLUIDE.search(phrase):
             retenir("fluide", FLUIDES[m.group(1).upper()], m.group(0))
     return Lecture(**champs, pieces=_pieces(texte, champs.get("resultat")), citations=citations, source="regles")
 
@@ -282,3 +286,89 @@ def comprendre(texte: str) -> Lecture:
     else:
         lecture = lecture.model_copy(update={"source": "modele"})
     return verifier_citations(lecture, texte)
+
+
+
+# --- Questions de relance au technicien (CMP-2) ---------------------------------------------------
+# Quand la recherche (spec 03) n'est pas sûre, on demande plutôt que de deviner : une question, au plus
+# 3 choix cliquables + « autre ». Deux questions au plus par bon ; au-delà, les décisions partent « à valider ».
+
+MAX_QUESTIONS = 2
+SEUIL_SUR = 0.85      # mêmes seuils que retrouver.choisir() : sûr si ≥ 0,85 et 0,1 d'avance
+ECART_SUR = 0.10
+
+
+class Choix(BaseModel):
+    valeur: str
+    libelle: str
+
+
+class Question(BaseModel):
+    """Forme de CONTRAT-API. Choix vides (ou seulement « illisible ») : réponse libre, au micro ou au clavier."""
+    id: str
+    texte: str
+    choix: list[Choix]
+
+
+@dataclass(frozen=True)
+class ReponseLue:
+    champ: str                        # client, machine, piece:N ou plaque
+    ref: str | None                   # choix retenu ; None pour « autre » (un humain tranchera)
+    confiance: float                  # 1,0 : c'est le technicien qui le dit
+    citation: CitationLue
+    charge_kg: Decimal | None = None  # question de la plaque
+    fluide: str | None = None
+
+
+def _est_sur(candidats) -> bool:
+    if not candidats or candidats[0].brut < SEUIL_SUR:
+        return False
+    return len(candidats) == 1 or round(candidats[0].brut - candidats[1].brut, 2) >= ECART_SUR
+
+
+def _question_a_choix(id_: str, texte: str, candidats, libelle=lambda c: c.libelle) -> Question:
+    choix = [Choix(valeur=c.ref, libelle=libelle(c)) for c in candidats[:3]]
+    return Question(id=id_, texte=texte, choix=choix + [Choix(valeur="autre", libelle="Autre")])
+
+
+def construire_questions(clients, machines, pieces, machine, lecture: Lecture) -> list[Question]:
+    """Toutes les questions utiles, de la plus importante à la moins importante.
+
+    clients, machines : candidats de la spec 03 ; pieces : [(PieceLue, candidats)] ; machine : machine retenue.
+    Pas de question quand il n'y a aucun candidat : pas de choix à proposer, le bon partira « à valider ».
+    """
+    questions = []
+    if clients and not _est_sur(clients):
+        questions.append(_question_a_choix("client", "C'est quel client ?", clients))
+    if machines and not _est_sur(machines):
+        questions.append(_question_a_choix("machine", "C'est quelle machine ?", machines))
+    for i, (piece, candidats) in enumerate(pieces):
+        if candidats and not _est_sur(candidats):
+            questions.append(_question_a_choix(f"piece:{i}", f"Quelle pièce pour « {piece.mention} » ?", candidats,
+                                               lambda c: f"{c.ref} — {c.libelle}"))
+    # Machine à fluide sans charge connue : on demande de lire la plaque (CMP-2.2, spec 07).
+    if machine and machine.fluide and not machine.charge_kg and lecture.charge_kg is None:
+        questions.append(Question(id="plaque", texte="Tu peux me dire la charge et le fluide sur la plaque ?",
+                                  choix=[Choix(valeur="illisible", libelle="Plaque illisible")]))
+    return questions
+
+
+def questions_a_poser(questions: list[Question]) -> list[Question]:
+    """Les deux premières seulement (CMP-2.4)."""
+    return questions[:MAX_QUESTIONS]
+
+
+def lire_reponse(question: Question, valeur: str) -> ReponseLue:
+    """Réponse du technicien : un des choix proposés, ou le texte lu sur la plaque."""
+    if question.id == "plaque":
+        charge = CHARGE.search(valeur)
+        fluide = FLUIDE.search(valeur)
+        return ReponseLue(
+            champ="plaque", ref=None, confiance=1.0, citation=CitationLue(champ="plaque", extrait=valeur),
+            charge_kg=Decimal(charge.group(1).replace(",", ".")) if charge else None,
+            fluide=FLUIDES[fluide.group(1).upper()] if fluide else None,
+        )
+    if valeur not in {c.valeur for c in question.choix}:
+        raise ValueError(f"« {valeur} » n'est pas un des choix proposés pour la question {question.id}")
+    return ReponseLue(champ=question.id, ref=None if valeur == "autre" else valeur, confiance=1.0,
+                      citation=CitationLue(champ=question.id, extrait="choisi par le technicien"))

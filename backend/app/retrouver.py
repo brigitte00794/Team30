@@ -11,7 +11,7 @@ from decimal import Decimal, InvalidOperation
 
 from rapidfuzz import fuzz, process
 
-from .comprendre import FAMILLES, REF_PIECE
+from .comprendre import FAMILLES, REF_PIECE, SEUIL_SUR, _est_sur
 
 # --- 1.1 Index de recherche, construit une fois au démarrage -------------------------------------
 
@@ -135,8 +135,8 @@ def construire_index(con) -> Index:
 
 # --- 1.2 Recherche : planning d'abord, puis agence, puis tous ; top 3 avec scores --------------------
 
-SEUIL_SCORE = 0.85        # choix automatique seulement au-dessus…
-SEUIL_ECART = 0.10        # … et avec 0,1 d'avance sur le deuxième ; sinon on pose une question
+# Seuils (définis dans comprendre.py, partagés avec les questions) : choix automatique si score ≥ 0,85
+# et 0,1 d'avance sur le deuxième ; sinon on pose une question.
 BONUS_PLANNING = 0.20     # le client (ou la machine) d'une visite du jour du technicien
 
 
@@ -150,11 +150,7 @@ class Candidat:
 
 def choisir(candidats: list[Candidat]) -> Candidat | None:
     """Le meilleur candidat s'il est sûr (≥ 0,85 et 0,1 d'avance), sinon None : il faut poser une question."""
-    if not candidats or candidats[0].brut < SEUIL_SCORE:
-        return None
-    if len(candidats) > 1 and round(candidats[0].brut - candidats[1].brut, 2) < SEUIL_ECART:
-        return None
-    return candidats[0]
+    return candidats[0] if _est_sur(candidats) else None
 
 
 def _top3(scores: dict[str, float], libelle) -> list[Candidat]:
@@ -251,7 +247,7 @@ def chercher_machine(index: Index, client_ref: str, mention: str | None, visites
     for machine in machines:
         score = fuzz.token_set_ratio(requete, machine.texte) / 100 if requete else 0.0
         if not requete and len(machines) == 1:
-            score = SEUIL_SCORE
+            score = SEUIL_SUR
         scores[machine.equipement_id] = score + (BONUS_PLANNING if machine.equipement_id in prevues else 0.0)
     return _top3(scores, lambda eq: libelle_machine(par_id[eq]))
 
