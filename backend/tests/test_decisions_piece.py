@@ -124,3 +124,69 @@ def test_p2_piece_absente_ou_sous_seuil_a_commander_et_suggestion_kit():
         resultat="resolu", texte="Remplacement effectué, tout fonctionne."
     )
     assert decider_piece(bon_resolu, res_resolu, jour, chercher_stock=stock_vide_mais_frequente) is None
+
+
+# --- Tâche 2.1 : Retour à planifier, clause du déplacement gratuit, issues ---------------------------
+
+import json
+
+
+def test_pie_2_1_a_2_3_retour_planifie_clause_deplacement_et_issues():
+    jour = date(2026, 12, 1)
+
+    # Cas 1 : pièce disponible au magasin de Vénissieux → en stock (valide) + retour à planifier + déplacement 0 €
+    bon_mag, res_mag = _cas_piece(agence="Vénissieux", priorite="P1")
+    dec_mag = decider_piece(
+        bon_mag,
+        res_mag,
+        jour,
+        chercher_stock=lambda _t, _r: EtatStockPiece(
+            camion=0, stock_venissieux=5, stock_gennevilliers=2, seuil_reappro=1
+        ),
+    )
+    assert dec_mag is not None
+    assert dec_mag.issue == "valide"
+    assert dec_mag.statut == "auto"
+    assert dec_mag.brouillon is not None
+    assert "Retour à planifier chez Le Comptoir Lyonnais" in dec_mag.brouillon
+    assert "P1" in dec_mag.brouillon
+    assert "déplacement" in dec_mag.brouillon.lower()
+
+    # Vérifie l'objet retour au format des visites planifiées
+    preuve_retour = next((p for p in dec_mag.preuves if p.cle == "retour_a_planifier"), None)
+    assert preuve_retour is not None
+    retour = json.loads(preuve_retour.valeur)
+    assert retour["client_ref"] == "411LY0042"
+    assert retour["equipement_id"] == "EQ-241156"
+    assert retour["piece_attendue"] == "POMPE-GLA-101"
+    assert retour["priorite"] == "P1"
+    assert retour["origine"] == "BON-PIE-01"
+    assert retour["type"] == "revisite"
+    assert retour["statut"] == "planifiee"
+
+    # Ligne déplacement retour non refacturé avec clause exacte
+    assert len(dec_mag.lignes) == 1
+    assert dec_mag.lignes[0].offert is True
+    assert dec_mag.lignes[0].total_cents == 0
+    assert dec_mag.lignes[0].pu_cents == 6900
+    assert "return travel is never billed again" in dec_mag.lignes[0].clause.texte
+
+    # Cas 2 : pièce à commander → issue a_valider + statut retour en_attente_piece + « dès réception »
+    bon_cmd, res_cmd = _cas_piece(agence="Gennevilliers", priorite="P2")
+    dec_cmd = decider_piece(
+        bon_cmd,
+        res_cmd,
+        jour,
+        chercher_stock=lambda _t, _r: EtatStockPiece(
+            camion=0, stock_gennevilliers=0, stock_venissieux=0, seuil_reappro=1
+        ),
+    )
+    assert dec_cmd is not None
+    assert dec_cmd.issue == "a_valider"
+    assert dec_cmd.statut == "en_attente"
+    assert dec_cmd.brouillon is not None and "dès réception de POMPE-GLA-101" in dec_cmd.brouillon
+    preuve_cmd = next(p for p in dec_cmd.preuves if p.cle == "retour_a_planifier")
+    retour_cmd = json.loads(preuve_cmd.valeur)
+    assert retour_cmd["statut"] == "en_attente_piece"
+    assert retour_cmd["priorite"] == "P2"
+    assert any("return travel is never billed again" in c.texte for c in dec_cmd.clauses)

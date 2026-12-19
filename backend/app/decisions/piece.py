@@ -5,23 +5,28 @@ sur 12 mois sont fournis par la fonction injectée `chercher_stock`.
 """
 from collections.abc import Callable
 from datetime import date
+import json
 
 from pydantic import BaseModel
 
-from backend.app.decisions.facture import CLAUSES as CLAUSES_FACTURE, SEUIL_CONFIANCE
+from backend.app.decisions.facture import (
+    CLAUSES as CLAUSES_FACTURE,
+    SEUIL_CONFIANCE,
+    TARIFS,
+)
 from backend.app.modeles import (
     Agence,
     Bon,
     Clause,
     Decision,
     Issue,
+    Ligne,
     Preuve,
     Resolution,
     StatutDecision,
 )
 
 DOC_KIT = "kit_vehicule_2019.md"
-DOC_PROCEDURE = "procedure_depannage_2019.md"
 
 CLAUSE_KIT_2019 = Clause(
     document=DOC_KIT,
@@ -101,14 +106,37 @@ def _lire_stock(chercher_stock: ChercherStock | None, technicien: str, ref_piece
     return EtatStockPiece.model_validate(brut)
 
 
+def construire_retour_planifie(
+    bon: Bon,
+    res: Resolution,
+    ref_piece: str | None,
+    en_stock: bool,
+) -> dict[str, str | None]:
+    """Construit l'objet de retour au format des visites planifiées (PIE-2.1)."""
+    agence: Agence = res.agence or bon.agence
+    return {
+        "agence": agence,
+        "client_ref": res.client.ref,
+        "client_nom": res.client.nom,
+        "equipement_id": res.machine.id,
+        "type": "revisite",
+        "priorite": res.priorite or "P2",
+        "technicien": bon.technicien,
+        "statut": "planifiee" if en_stock else "en_attente_piece",
+        "piece_attendue": ref_piece,
+        "origine": bon.id,
+        "intervention_origine": bon.id,
+    }
+
+
 def decider_piece(
     bon: Bon,
     res: Resolution,
     jour: date,
     chercher_stock: ChercherStock | None = None,
 ) -> Decision | None:
-    """Propose l'action d'approvisionnement pièce et suggère une mise à jour du kit 2019 (PIE-1)."""
-    del jour  # signature uniforme (bon, res, jour, ...)
+    """Propose l'action pièce, prépare le retour éventuel et rappelle le déplacement gratuit (PIE-1, PIE-2)."""
+    del jour
     if not _est_piece_manquante(bon):
         return None
 
@@ -155,8 +183,43 @@ def decider_piece(
             f"{etat.utilisations_12m} fois sur 12 mois."
         )
 
+    lignes: list[Ligne] = []
+    brouillon: str | None = None
+
     if action != "dans ton camion":
-        clauses.append(CLAUSES_FACTURE["retour_deplacement"])
+        clause_retour = CLAUSES_FACTURE["retour_deplacement"]
+        clauses.append(clause_retour)
+        lignes.append(
+            Ligne(
+                libelle=f"Déplacement retour ({agence}) — non refacturé",
+                quantite=1,
+                pu_cents=TARIFS[agence]["deplacement"],
+                total_cents=0,
+                offert=True,
+                clause=clause_retour,
+            )
+        )
+        retour = construire_retour_planifie(bon, res, ref_piece, en_stock)
+        preuves.append(
+            Preuve(
+                source="interventions_planifiees.csv",
+                cle="retour_a_planifier",
+                valeur=json.dumps(retour, ensure_ascii=False),
+            )
+        )
+        nom_client = res.client.nom or res.client.ref or "le client"
+        nom_machine = res.machine.libelle or res.machine.id or "l'équipement"
+        cible_piece = ref_piece or libelle_piece
+        if en_stock:
+            brouillon = (
+                f"Retour à planifier chez {nom_client} sur {nom_machine} (priorité {res.priorite}) : "
+                f"pièce {cible_piece} {action}. Le déplacement du retour ne sera pas refacturé."
+            )
+        else:
+            brouillon = (
+                f"Retour à planifier chez {nom_client} sur {nom_machine} dès réception de {cible_piece} "
+                f"(priorité {res.priorite}). Le déplacement du retour ne sera pas refacturé."
+            )
 
     conf_ok = (
         ref_piece is not None
@@ -167,7 +230,10 @@ def decider_piece(
     issue: Issue = "valide" if (en_stock and conf_ok) else "a_valider"
     statut: StatutDecision = "auto" if issue == "valide" else "en_attente"
     titre = f"Pièce {ref_piece or libelle_piece} : {action}"
-    motif = f"Pièce {libelle_piece} ({ref_piece or 'réf. à confirmer'}) : {action}.{note_kit}"
+    note_retour = (
+        " Retour à planifier (déplacement non refacturé)." if action != "dans ton camion" else ""
+    )
+    motif = f"Pièce {libelle_piece} ({ref_piece or 'réf. à confirmer'}) : {action}.{note_retour}{note_kit}"
 
     return Decision(
         id=f"DEC-PIE-{bon.id}",
@@ -176,10 +242,10 @@ def decider_piece(
         issue=issue,
         titre=titre,
         montant_cents=0,
-        lignes=[],
+        lignes=lignes,
         motif=motif,
         clauses=clauses,
         preuves=preuves,
-        brouillon=None,
+        brouillon=brouillon,
         statut=statut,
     )
