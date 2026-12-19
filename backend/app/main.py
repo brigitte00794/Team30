@@ -20,6 +20,10 @@ from . import donnees, limites, llm, mesure, retrouver, validation
 from .config import reglages
 
 journal = logging.getLogger("dicte")
+# Les messages de Dicte (durée et jetons de chaque appel au modèle, nouveaux essais, pannes) vont dans
+# les journaux de Railway. Les autres bibliothèques restent au niveau par défaut (avertissements).
+logging.basicConfig(format="%(levelname)s %(name)s: %(message)s")
+journal.setLevel(logging.INFO)
 
 VERSION = "0.1.0"
 RACINE = Path(__file__).resolve().parents[2]       # racine du dépôt

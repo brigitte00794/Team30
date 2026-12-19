@@ -20,6 +20,9 @@ from .config import reglages
 journal = logging.getLogger("dicte.llm")
 
 PAUSE_APRES_PANNE_S = 60          # après une panne ou un 429, on laisse l'API tranquille une minute
+# Meta rend parfois un 404 « modèle introuvable » passager : on réessaie 4 fois (3,25 s d'attente au plus)
+# avant de conclure à une panne, comme le font d'autres équipes du hackathon.
+ATTENTES_APRES_404_S = (0.15, 0.4, 0.9, 1.8)
 CONSIGNE_JSON = "\nRéponds uniquement avec l'objet JSON, sans aucun texte autour."
 
 # Consommation du jour (en mémoire). Le budget suit la vraie date du serveur : c'est de l'exploitation,
@@ -100,6 +103,18 @@ def _modeles_accessibles() -> str:
         return f"liste indisponible ({type(erreur).__name__})"
 
 
+def _creer(**requete):
+    """Un appel au modèle ; un 404 est réessayé après chaque attente, puis remonte s'il persiste."""
+    for attente in (*ATTENTES_APRES_404_S, None):
+        try:
+            return _client().chat.completions.create(**requete)
+        except openai.NotFoundError:
+            if attente is None:
+                raise
+            journal.info("Modèle introuvable (404) : nouvel essai dans %.2f s", attente)
+            time.sleep(attente)
+
+
 def appeler(systeme: str, texte: str, schema: type[BaseModel]) -> BaseModel | None:
     """Demande au modèle de lire `texte` selon l'invite `systeme` ; rend un `schema` validé, ou None.
 
@@ -117,7 +132,7 @@ def appeler(systeme: str, texte: str, schema: type[BaseModel]) -> BaseModel | No
         options = {"response_format": {"type": "json_object"}} if format_json else {}
         debut = time.perf_counter()
         try:
-            rep = _client().chat.completions.create(
+            rep = _creer(
                 model=r.model_nom, messages=messages, temperature=0, max_tokens=600, **options)
         except openai.BadRequestError as erreur:
             if not format_json:

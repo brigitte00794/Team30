@@ -140,7 +140,8 @@ def test_panne_journalisee_avec_code_et_message_sans_la_cle(avec_cle, monkeypatc
     requete = httpx2.Request("POST", "https://api.meta.ai/v1/chat/completions")
     introuvable = openai.NotFoundError("Model muse-spark-1.3 not found for key cle-secrete-de-test",
                                        response=httpx2.Response(404, request=requete), body=None)
-    brancher(monkeypatch, FauxClient(introuvable))
+    sans_attente(monkeypatch)
+    brancher(monkeypatch, FauxClient(*[introuvable] * 5))   # 1 essai + 4 nouveaux essais
     with caplog.at_level(logging.WARNING):
         assert llm.appeler("s", "t", Lecture) is None
     assert "404" in caplog.text and "Model muse-spark-1.3 not found" in caplog.text
@@ -154,10 +155,50 @@ def test_modele_introuvable_journalise_les_modeles_accessibles(avec_cle, monkeyp
     requete = httpx2.Request("POST", "https://api.meta.ai/v1/chat/completions")
     introuvable = openai.NotFoundError("The requested model was not found.",
                                        response=httpx2.Response(404, request=requete), body=None)
-    faux = brancher(monkeypatch, FauxClient(introuvable))
+    sans_attente(monkeypatch)
+    faux = brancher(monkeypatch, FauxClient(*[introuvable] * 5))
     faux.models = SimpleNamespace(list=lambda: [SimpleNamespace(id="muse-spark-1.2"), SimpleNamespace(id="muse-ember-1.1")])
     with caplog.at_level(logging.WARNING):
         assert llm.appeler("s", "t", Lecture) is None
     assert "muse-spark-1.2, muse-ember-1.1" in caplog.text
     assert hashlib.sha256(b"cle-secrete-de-test").hexdigest()[:8] in caplog.text
     assert "cle-secrete-de-test" not in caplog.text
+
+
+def introuvable():
+    requete = httpx2.Request("POST", "https://api.meta.ai/v1/chat/completions")
+    return openai.NotFoundError("The requested model was not found.",
+                                response=httpx2.Response(404, request=requete), body=None)
+
+
+def sans_attente(monkeypatch):
+    """Remplace time.sleep : les tests ne dorment pas, et on garde les attentes demandées."""
+    attentes = []
+    monkeypatch.setattr(llm.time, "sleep", attentes.append)
+    return attentes
+
+
+def test_404_passager_on_reessaie_et_ca_passe(avec_cle, monkeypatch):
+    # Meta rend parfois un 404 « modèle introuvable » passager : on réessaie avant de conclure à une panne.
+    attentes = sans_attente(monkeypatch)
+    faux = brancher(monkeypatch, FauxClient(introuvable(), introuvable(), '{"duree_sur_site_min": 80}'))
+    assert llm.appeler("s", "t", Lecture) == Lecture(duree_sur_site_min=80)
+    assert len(faux.appels) == 3
+    assert attentes == [0.15, 0.4]
+    assert llm.mode() == "modele"
+
+
+def test_404_persistant_cinq_essais_puis_regles(avec_cle, monkeypatch):
+    attentes = sans_attente(monkeypatch)
+    faux = brancher(monkeypatch, FauxClient(*[introuvable() for _ in range(6)]))
+    assert llm.appeler("s", "t", Lecture) is None
+    assert len(faux.appels) == 5                      # 1 essai + 4 nouveaux essais, jamais plus
+    assert attentes == [0.15, 0.4, 0.9, 1.8]          # 3,25 s d'attente au plus
+    assert llm.mode() == "regles"
+
+
+def test_les_appels_au_modele_apparaissent_dans_le_journal_en_ligne():
+    # Sans réglage, Python n'écrit que les avertissements : la durée et les jetons de chaque appel
+    # (et les nouveaux essais après un 404) n'apparaîtraient pas dans les journaux de Railway.
+    from backend.app import main  # noqa: F401  (main règle le journal au démarrage)
+    assert logging.getLogger("dicte.llm").getEffectiveLevel() <= logging.INFO
