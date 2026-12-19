@@ -125,7 +125,7 @@ Red boxes are human decisions. Black boxes are AI work.
 - **How we worked in parallel.** We wrote one API contract first ([`specs/CONTRAT-API.md`](./specs/CONTRAT-API.md)). The frontend ran on sample data until the backend was ready.
 - **How we caught mistakes.** Amounts are tested against the price list and contract clauses. The best bug came from a real phone: the microphone wrote "40 cinq minutes" and Dicte understood 5 minutes instead of 45. It is fixed, and it now has a test.
 
-**AI inside the product.** AI has one job: turning speech into fields. Each field must quote the technician's exact words, or it is thrown away. AI never outputs a price, a decision or a date. When the model does not answer, a rule-based parser takes over so the technician is never stuck. During the hackathon, Meta's API sometimes answered with a temporary 404, so this fallback has already been useful. [`/api/health`](https://api-production-9f38c806.up.railway.app/api/health) shows which one is running (`modele` or `regles`).
+**AI inside the product.** AI has one job: turning speech into fields. Each field must quote the technician's exact words, or it is thrown away. AI never outputs a price, a decision or a date. When the model does not answer, a rule-based parser takes over so the technician is never stuck. During the hackathon, Meta's API answered with a persistent 404, so this fallback was used, and we switched the live server to OpenAI (`gpt-4o-mini`) through the same OpenAI-compatible client. [`/api/health`](https://api-production-9f38c806.up.railway.app/api/health) shows which one is running (`modele` or `regles`).
 
 ---
 
@@ -136,7 +136,7 @@ Red boxes are human decisions. Black boxes are AI work.
 | Web app | Next.js 16, React 19, TypeScript, Tailwind CSS, on Vercel |
 | API | FastAPI, Pydantic, DuckDB, RapidFuzz, on Railway |
 | Voice | The browser's built-in speech recognition and speech synthesis, in French |
-| Language model | Meta Muse Spark through the Meta Model API, with the rule-based fallback |
+| Language model | OpenAI `gpt-4o-mini` on the live server (Meta Muse Spark was the first choice; any OpenAI-compatible API works through `MODEL_BASE_URL` / `MODEL_NOM`), with the rule-based fallback |
 | Icons and fonts | Lucide, Inter, Instrument Serif |
 | Data | Brévane's files, read-only. Amounts are integer cents. |
 
