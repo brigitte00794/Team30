@@ -68,6 +68,20 @@
 
 The examples are only sentences. The customer, the machine, the contract and the amounts are looked up and calculated live from Brévane's files. Edit a sentence and the result changes.
 
+### Proof on 50 real Lyon paper slips
+
+We did not only test our own sentences. We drew **50 real Lyon paper slips** at random (out-of-contract, already invoiced, seed 42). Each is replayed as a planned visit: the customer, the machine and the type of visit are known, as they are on the technician's phone. Dicte reads the slip's text (equipment, fault, observations, duration) with the language model, then prices the job with the rules. We compared its amount with the invoice Brévane actually issued in EBP.
+
+| Result | |
+|---|---|
+| Same amount as the real invoice, within €1 | **40 of 50 (80 %)** |
+| Median gap with the real invoice | **€0** |
+| Parts identified exactly as on the slip | **41 of 50** |
+
+**The 10 gaps, honestly.** 5 of them go to a person before anything is invoiced. The other 5 would have passed on their own: that is the next thing to fix. Some gaps come from the real invoice, not from Dicte. On slip `LY25-0119` the technician wrote that he changed the steam generator of an oven (`GENVA-VUL-107`), yet Brévane invoiced €86. Dicte prices the visit with the part: €596.15.
+
+All 50 slips, with their text, the real invoice and Dicte's amount, are online: [`/api/direction/lot_controle/details?taille=50`](https://api-production-9f38c806.up.railway.app/api/direction/lot_controle/details?taille=50). Summary: [`/api/direction`](https://api-production-9f38c806.up.railway.app/api/direction), field `lot_controle`. Code: `lot_de_controle()` in [`mesure.py`](./backend/app/mesure.py).
+
 ---
 
 ## 4. Business value
@@ -78,6 +92,35 @@ The examples are only sentences. The customer, the machine, the contract and the
 - Technicians with limited written French can do the whole job by voice.
 
 **Beyond Brévane.** Plumbers, lift engineers, heating and medical-equipment technicians all work the same way: the job is done on site and the money is lost on paper. A new company needs its own price list, contracts and customer file. The flow stays the same.
+
+---
+
+### Selling it to Marion
+
+| | |
+|---|---|
+| **What Brévane gets on Monday** | Dicte on the phones of the 18 Lyon technicians first, who still use paper, then on the 44 Paris vans. The back office gets one queue of doubtful cases. Nothing to install: a web link. |
+| **Price** | **€4,500 setup** (data import, price list, contracts, one training morning per branch), below the €10k investment limit of the safeguard plan. Then **€600 per month** for hosting, AI and updates. |
+| **Our cost** | AI reads about one voice note per job. At `gpt-4o-mini` prices, 62 technicians cost a few euros a month in model calls `[estimate, to be measured]`, with a hard cap of $20 a day in the code ([`config.py:23`](./backend/app/config.py#L23)). Hosting (Vercel + Railway) is a few tens of euros a month `[estimate]`. The margin pays for support. |
+| **Why Marion signs** | No hiring and no layoffs: the same office does less retyping and only handles exceptions. The 18 warranty claims still open on 1 December (€4,722.50) already pay for the setup, before counting a single invoice that would otherwise be forgotten. |
+
+---
+
+## For reviewers: check every promise in 5 minutes
+
+Each promise points to the code that keeps it, and to the test that proves it.
+
+| Promise | Code | Test |
+|---|---|---|
+| AI never writes a price. Amounts are integer cents computed by rules. | [`decisions/facture.py:222`](./backend/app/decisions/facture.py#L222), no float: [`facture.py:138-141`](./backend/app/decisions/facture.py#L138-L141) | [`test_comprendre.py:76`](./backend/tests/test_comprendre.py#L76): the text cannot dictate an amount |
+| A field is kept only if the technician's exact words are quoted. | [`comprendre.py:86-108`](./backend/app/comprendre.py#L86-L108) | [`test_comprendre.py:47`](./backend/tests/test_comprendre.py#L47) |
+| The model cannot claim it was the source: the code sets it. | [`comprendre.py:49`](./backend/app/comprendre.py#L49) | |
+| If the model fails or the budget is reached, rules take over. | [`comprendre.py:333-339`](./backend/app/comprendre.py#L333-L339), [`llm.py:53-58`](./backend/app/llm.py#L53-L58) | [`test_llm.py`](./backend/tests/test_llm.py) |
+| Only clear cases pass alone. Everything else waits for a person. | [`validation.py:102`](./backend/app/validation.py#L102); invoices from €1,500 excl. VAT always wait: [`facture.py:26`](./backend/app/decisions/facture.py#L26) | [`test_traiter.py`](./backend/tests/test_traiter.py) |
+| A warranty part already claimed is never proposed again. | [`mesure.py:279-291`](./backend/app/mesure.py#L279-L291) | [`test_mesure.py:166-180`](./backend/tests/test_mesure.py#L166-L180) |
+| No customer message is ever sent. | [`decisions/message.py:11`](./backend/app/decisions/message.py#L11) | [`test_decisions_message.py`](./backend/tests/test_decisions_message.py) |
+
+**Recompute our numbers yourself.** `python scripts/verifier_chiffres.py` (after `pip install -r backend/requirements.txt`) recomputes the 18 warranty parts and €4,722.50 from the raw files. The live API returns the same figures: [`/api/direction`](https://api-production-9f38c806.up.railway.app/api/direction), field `garanties`. Run the tests with `pytest`.
 
 ---
 
