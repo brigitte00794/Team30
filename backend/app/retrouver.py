@@ -11,6 +11,8 @@ from decimal import Decimal, InvalidOperation
 
 from rapidfuzz import fuzz, process
 
+from .comprendre import FAMILLES, REF_PIECE
+
 # --- 1.1 Index de recherche, construit une fois au démarrage -------------------------------------
 
 # Mots qui n'aident pas à distinguer deux clients (formes juridiques, articles).
@@ -51,6 +53,16 @@ class Machine:
     texte: str                       # type + marque + modèle + localisation, normalisés
 
 
+@dataclass(frozen=True)
+class PieceCatalogue:
+    ref: str
+    libelle: str
+    famille: str                     # préfixe de la référence : COMP, POMPE, JOINT…
+    marque: str | None               # None pour les pièces universelles (-UNI-)
+    prix_achat_cents: int
+    prix_vente_cents: int
+
+
 @dataclass
 class Index:
     clients: dict[str, Client] = field(default_factory=dict)
@@ -60,6 +72,9 @@ class Index:
     noms_par_agence: dict[str, dict[str, str]] = field(default_factory=dict)
     machines: dict[str, list[Machine]] = field(default_factory=dict)           # client_ref → son parc
     _par_id: dict[str, Machine] = field(default_factory=dict)
+    catalogue: dict[str, PieceCatalogue] = field(default_factory=dict)
+    usage: dict[str, int] = field(default_factory=dict)                        # ref → nombre de poses
+    usage_par_type: dict[tuple[str, str], int] = field(default_factory=dict)   # (type de machine, ref) → poses
 
     def machine(self, equipement_id: str | None) -> Machine | None:
         return self._par_id.get(equipement_id or "")
@@ -99,6 +114,22 @@ def construire_index(con) -> Index:
                           mise_en_service, contrat, texte)
         index.machines.setdefault(client_ref, []).append(machine)
         index._par_id[eq] = machine
+
+    for ligne in con.execute(
+        "SELECT ref, libelle, famille, nullif(trim(marque), ''), prix_achat_cents, prix_vente_cents FROM catalogue"
+    ).fetchall():
+        index.catalogue[ligne[0]] = PieceCatalogue(*ligne)
+
+    # Pièces posées par type de machine (historique). DISTINCT : interventions_idf.csv contient 326 doublons d'identifiant.
+    for type_, ref, poses in con.execute(
+        """SELECT p.type, u.ref_piece, count(*) FROM pieces_utilisees u
+           LEFT JOIN (SELECT DISTINCT id, equipement_id FROM interventions) i ON i.id = u.intervention_id
+           LEFT JOIN parc p ON p.equipement_id = i.equipement_id
+           GROUP BY ALL"""
+    ).fetchall():
+        index.usage[ref] = index.usage.get(ref, 0) + poses
+        if type_:
+            index.usage_par_type[(type_, ref)] = poses
     return index
 
 
@@ -223,3 +254,50 @@ def chercher_machine(index: Index, client_ref: str, mention: str | None, visites
             score = SEUIL_SCORE
         scores[machine.equipement_id] = score + (BONUS_PLANNING if machine.equipement_id in prevues else 0.0)
     return _top3(scores, lambda eq: libelle_machine(par_id[eq]))
+
+
+# --- 1.3 Pièces : référence dite, pièce attendue, famille + marque, universelle, la plus utilisée --------
+
+SCORE_PIECE_ATTENDUE = 0.95      # la pièce reçue pour cette visite (« Pièce COMP-KAL-114 reçue, retour planifié »)
+SCORE_SEULE_REFERENCE = 0.90     # une seule référence de la famille pour cette marque
+SCORES_PLUS_UTILISEES = (0.70, 0.60, 0.50)   # plusieurs références : la plus posée sur ce type de machine, à confirmer
+
+
+def familles_de(mention: str) -> list[str]:
+    """« le compresso » → ["COMP"] ; « ventilo » → ["VCOND", "VEVAP", "MOTEX"] (mots du technicien, spec 02)."""
+    for motif, famille in FAMILLES:
+        if re.search(rf"\b(?:{motif})\b", mention, re.I):
+            return famille.split("|")
+    return []
+
+
+def chercher_piece(index: Index, piece, machine: Machine | None, visites: list) -> list[Candidat]:
+    """Top 3 des références du catalogue pour une pièce dite (RES-2.3). Prix : index.catalogue[ref]."""
+    def candidat(ref: str, score: float) -> Candidat:
+        return Candidat(ref, index.catalogue[ref].libelle, score, score)
+
+    if m := REF_PIECE.search(piece.mention):                     # 1. référence dite : sûre, ou inconnue
+        return [candidat(m.group(0), 1.0)] if m.group(0) in index.catalogue else []
+    familles = familles_de(piece.mention)
+    if not familles:
+        return []
+
+    candidats = []
+    if machine:                                                  # 2. pièce attendue pour la visite du jour
+        for v in visites:
+            attendue = index.catalogue.get(v.piece_attendue or "")
+            if v.equipement_id == machine.equipement_id and attendue and attendue.famille in familles:
+                candidats.append(candidat(attendue.ref, SCORE_PIECE_ATTENDUE))
+
+    # 3. Famille + marque de la machine ; sinon pièces universelles ; sinon toutes les marques.
+    de_la_famille = [p for p in index.catalogue.values() if p.famille in familles]
+    refs = [p.ref for p in de_la_famille if machine and p.marque == machine.marque]
+    refs = refs or [p.ref for p in de_la_famille if "-UNI-" in p.ref] or [p.ref for p in de_la_famille]
+    if len(refs) == 1:
+        nouveaux = [candidat(refs[0], SCORE_SEULE_REFERENCE)]
+    else:                                                        # 4. la plus posée sur ce type de machine
+        type_ = machine.type if machine else None
+        refs.sort(key=lambda r: (-index.usage_par_type.get((type_, r), 0), -index.usage.get(r, 0), r))
+        nouveaux = [candidat(r, s) for r, s in zip(refs, SCORES_PLUS_UTILISEES)]
+    deja = {c.ref for c in candidats}
+    return (candidats + [c for c in nouveaux if c.ref not in deja])[:3]
