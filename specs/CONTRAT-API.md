@@ -41,7 +41,7 @@ interface Question { id: string; texte: string; choix: { valeur: string; libelle
 | GET | `/api/techniciens/{id}/visites?date=2026-12-01` | — | `[{planif_id, creneau, client_nom, client_ref, equipement_id, type, priorite, statut, piece_attendue}]` | 01 |
 | POST | `/api/bons` | `{technicien, texte, planif_id?}` | `{bon: Bon, questions: Question[], decisions: Decision[]}` | 02–09 |
 | POST | `/api/bons/{id}/reponses` | `{question_id, valeur}` | `{bon, questions, decisions}` | 02 |
-| GET | `/api/file?statut=en_attente&type=` | — | `Decision[]` (avec `bon` résumé) | 10 |
+| GET | `/api/file?statut=en_attente&type=` | — | `Decision[]` (chacune avec son `bon` entier : `Bon`) | 10 |
 | POST | `/api/decisions/{id}` | `{action: "approuver" \| "refuser" \| "corriger", champs?, motif?}` | `Decision` | 10 |
 | GET | `/api/export/factures.csv` | — | CSV des factures approuvées ou auto | 10 |
 | GET | `/api/direction` | — | `{fuite: {...}, a_facturer_lundi: {...}, garanties: {...}, fluides: {...}, taux_auto, lot_controle: {...}}` | 11 |
