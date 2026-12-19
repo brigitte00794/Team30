@@ -5,6 +5,7 @@ de montant, d'issue ni de date : c'est le code qui calcule (specs 04 à 09).
 Si le modèle est indisponible (pas de clé, panne, 429, budget du jour atteint), appeler() rend None
 et l'appelant utilise l'analyseur par règles (spec 02, tâche 1.3).
 """
+import hashlib
 import logging
 import threading
 import time
@@ -84,6 +85,19 @@ def _signaler_panne(erreur: Exception) -> None:
         message = message.replace(cle, "***")
     journal.warning("Modèle indisponible (%s, HTTP %s, %s : %s) : analyse par règles pendant %d s",
                     type(erreur).__name__, code, adresse, message, PAUSE_APRES_PANNE_S)
+    if isinstance(erreur, openai.NotFoundError):
+        # Modèle introuvable : on note ce que la clé peut utiliser, et une empreinte courte de la clé
+        # (8 caractères de son SHA-256, impossible à inverser) pour vérifier que c'est la bonne clé.
+        empreinte = hashlib.sha256(cle.encode()).hexdigest()[:8]
+        journal.warning("Clé d'empreinte %s ; modèles accessibles : %s", empreinte, _modeles_accessibles())
+
+
+def _modeles_accessibles() -> str:
+    """Liste des modèles que la clé peut utiliser (GET /models), pour comprendre un 404."""
+    try:
+        return ", ".join(m.id for m in _client().models.list())
+    except Exception as erreur:  # un simple diagnostic ne doit jamais empêcher la bascule sur les règles
+        return f"liste indisponible ({type(erreur).__name__})"
 
 
 def appeler(systeme: str, texte: str, schema: type[BaseModel]) -> BaseModel | None:

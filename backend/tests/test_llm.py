@@ -1,4 +1,5 @@
 """Spec 02 — tâche 1.1 : llm.py — sortie JSON validée, une relance au plus, budget, bascule (CMP-1.4, CMP-1.5)."""
+import hashlib
 import logging
 from types import SimpleNamespace
 
@@ -144,4 +145,19 @@ def test_panne_journalisee_avec_code_et_message_sans_la_cle(avec_cle, monkeypatc
         assert llm.appeler("s", "t", Lecture) is None
     assert "404" in caplog.text and "Model muse-spark-1.3 not found" in caplog.text
     assert "https://api.meta.ai/v1/chat/completions" in caplog.text
+    assert "cle-secrete-de-test" not in caplog.text
+
+
+def test_modele_introuvable_journalise_les_modeles_accessibles(avec_cle, monkeypatch, caplog):
+    # Sur un 404, on journalise ce que la clé peut utiliser (GET /models) et une empreinte courte de la clé,
+    # pour vérifier en ligne que c'est la bonne clé, sans jamais l'écrire.
+    requete = httpx2.Request("POST", "https://api.meta.ai/v1/chat/completions")
+    introuvable = openai.NotFoundError("The requested model was not found.",
+                                       response=httpx2.Response(404, request=requete), body=None)
+    faux = brancher(monkeypatch, FauxClient(introuvable))
+    faux.models = SimpleNamespace(list=lambda: [SimpleNamespace(id="muse-spark-1.2"), SimpleNamespace(id="muse-ember-1.1")])
+    with caplog.at_level(logging.WARNING):
+        assert llm.appeler("s", "t", Lecture) is None
+    assert "muse-spark-1.2, muse-ember-1.1" in caplog.text
+    assert hashlib.sha256(b"cle-secrete-de-test").hexdigest()[:8] in caplog.text
     assert "cle-secrete-de-test" not in caplog.text
