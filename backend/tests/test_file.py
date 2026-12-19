@@ -147,6 +147,7 @@ def test_reponse_a_la_question_client(api, monkeypatch):
                                   "citations": [{"champ": "client_mention", "extrait": "Bar de la Mairie"},
                                                 {"champ": "machine_mention", "extrait": "la vitrine"}]}))
     monkeypatch.setattr(llm, "_client", lambda: faux)
+    llm.remettre_a_zero()   # une panne simulée par un autre test ne doit pas couper le modèle ici
     corps = nouveau_bon(api, texte=texte)
     [question] = corps["questions"]
     choix = question["choix"][0]["valeur"]

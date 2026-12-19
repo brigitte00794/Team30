@@ -271,6 +271,14 @@ def completer_pieces(lecture: Lecture, texte: str) -> Lecture:
     """Filet sous le modèle : une pièce que le technicien dit avoir changée (ou qui lui manquait) et que le
     modèle a oubliée est ajoutée, telle que les règles la lisent. Seulement les pièces liées à un verbe d'action
     dans leur bout de phrase : « charge de fluide sur la plaque » n'ajoute pas de recharge."""
+    # « le compresseur, référence COMP-GLA-100 » : si le modèle n'a gardé que « le compresseur », la référence
+    # dite dans le texte (une seule pour cette famille) prend sa place. On ne redemande pas ce qui a été dit.
+    references = REF_PIECE.findall(texte)
+    precises = []
+    for p in lecture.pieces:
+        dites = [r for r in references if r.split("-")[0] in _familles(p.mention)]
+        precises.append(p if REF_PIECE.search(p.mention) or len(set(dites)) != 1 else p.model_copy(update={"mention": dites[0]}))
+    lecture = lecture.model_copy(update={"pieces": precises})
     deja = set().union(*(_familles(p.mention) for p in lecture.pieces)) if lecture.pieces else set()
     ajouts = []
     for piece in _pieces(texte, lecture.resultat):

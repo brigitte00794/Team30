@@ -5,7 +5,7 @@ par similarité de texte (rapidfuzz), on donne un score de 0 à 1, et on pose un
 """
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -208,7 +208,46 @@ def _ecarter_noms_inclus(scores: dict[str, float], requete: str, noms: dict[str,
     return {ref: score for ref, score in scores.items() if ref not in ecartes}
 
 
+def _client_dit_en_entier(index: Index, mention: str | None, texte: str | None, visites: list,
+                          agence: str) -> Candidat | None:
+    """Le client dont le nom complet est écrit mot pour mot dans le bon (« Maison Événements Gare 58 »).
+
+    Seulement les noms numérotés d'au moins trois mots : « Bar de la Mairie » est porté par plusieurs clients et
+    garde sa question. Le nom le plus long l'emporte, toutes agences confondues : « Maison des Lilas Centre 52 » (Lyon) est plus
+    précis que « Maison des Lilas » (Paris). Deux clients de même nom : celui du planning, puis celui de
+    l'agence ; sinon None, et la recherche habituelle posera la question.
+    """
+    requete = f" {normaliser_nom(texte or '')} "
+    trouves = [ref for ref, nom in index.noms.items() if any(c.isdigit() for c in nom) and nom.count(" ") >= 2 and f" {nom} " in requete]
+    if mention:                                   # le nom doit être celui dont parle le modèle
+        mots = set(normaliser_nom(mention).split())
+        trouves = [ref for ref in trouves if mots & set(index.noms[ref].split())]
+    if not trouves:
+        return None
+    longueur = max(len(index.noms[ref]) for ref in trouves)
+    trouves = [ref for ref in trouves if len(index.noms[ref]) == longueur]
+    if len({index.noms[ref] for ref in trouves}) > 1:
+        return None
+    prevus = {v.client_ref for v in visites}
+    for groupe in ([r for r in trouves if r in prevus], [r for r in trouves if index.clients[r].agence == agence], trouves):
+        if len(groupe) == 1:
+            return Candidat(groupe[0], libelle_client(index, groupe[0]), 1.0, 1.0)
+        if groupe:
+            return None
+    return None
+
+
 def chercher_client(index: Index, mention: str | None, texte: str | None, visites: list, agence: str) -> list[Candidat]:
+    """Top 3 des clients. Un nom écrit en entier passe devant ; les autres candidats restent sous le seuil."""
+    candidats = _chercher_client(index, mention, texte, visites, agence)
+    exact = _client_dit_en_entier(index, mention, texte, visites, agence)
+    if exact is None:
+        return candidats
+    plafond = PLAFOND_APPROCHANT / 100
+    return [exact] + [replace(c, score=min(c.score, plafond), brut=min(c.brut, plafond)) for c in candidats if c.ref != exact.ref][:2]
+
+
+def _chercher_client(index: Index, mention: str | None, texte: str | None, visites: list, agence: str) -> list[Candidat]:
     """Top 3 des clients (RES-1.2, RES-2.1). On s'arrête à la première étape qui donne un choix sûr :
     1. les clients des visites du jour du technicien (bonus +0,2), 2. les clients de son agence, 3. tous.
 
