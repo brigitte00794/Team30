@@ -1,7 +1,7 @@
 """Décisions 5 et 6 — Proposer un contrat de maintenance et préparer un devis (spec 08).
 
 Fonctions pures : l'historique sur 12/24 mois (nombre de dépannages, montant facturé,
-nombre de machines du parc) est fourni par la fonction ou l'objet injecté `lire_historique`.
+nombre de machines du parc, pannes machine) est fourni par `lire_historique`.
 """
 from collections.abc import Callable
 from datetime import date
@@ -18,6 +18,8 @@ from backend.app.modeles import (
     Preuve,
     Resolution,
 )
+
+DOC_PROCEDURE = "procedure_depannage_2019.md"
 
 # (base annuelle HT en centimes, supplément par machine HT en centimes) — conditions_contrats_2026.md.
 PRIX_CONTRAT: dict[FormuleContrat, tuple[int, int]] = {
@@ -40,6 +42,22 @@ CLAUSE_REMISE_COMMERCIALE = Clause(
 CLAUSE_COUVERTURE_CONFORT = Clause(
     document=DOC_CONTRATS,
     texte="Breakdown repair: travel — included; Breakdown repair: labor — included",
+)
+CLAUSE_DEVIS_ADV = Clause(
+    document=DOC_PROCEDURE,
+    texte='7. If the unit is not repairable: the technician checks "quote"; Sales Administration drafts the quote.',
+)
+
+MOTS_REMPLACEMENT_DEVIS = (
+    "remplacer",
+    "remplacement",
+    "devis",
+    "irréparable",
+    "irreparable",
+    "changer la machine",
+    "changer l'armoire",
+    "changer la vitrine",
+    "changer le four",
 )
 
 
@@ -162,6 +180,93 @@ def decider_contrat(
         lignes=lignes,
         motif=motif,
         clauses=[CLAUSE_PRIX_CONTRATS, CLAUSE_COUVERTURE_CONFORT, CLAUSE_REMISE_COMMERCIALE],
+        preuves=preuves,
+        brouillon=brouillon,
+        statut="en_attente",
+    )
+
+
+def _besoin_devis(bon: Bon, res: Resolution) -> bool:
+    if bon.resultat == "devis_a_faire":
+        return True
+    if (res.type_intervention or "").strip().lower() == "visite_devis":
+        return True
+    texte = (bon.texte or "").lower()
+    return any(mot in texte for mot in MOTS_REMPLACEMENT_DEVIS)
+
+
+def _decrire_age(date_mes: date | None, date_ref: date) -> str:
+    if date_mes is None or date_mes > date_ref:
+        return "âge non renseigné"
+    mois_total = (date_ref.year - date_mes.year) * 12 + (date_ref.month - date_mes.month)
+    if date_ref.day < date_mes.day:
+        mois_total = max(0, mois_total - 1)
+    ans, mois = divmod(mois_total, 12)
+    if ans == 0:
+        return f"{mois} mois"
+    if mois == 0:
+        return f"{ans} ans" if ans > 1 else "1 an"
+    label_an = f"{ans} ans" if ans > 1 else "1 an"
+    return f"{label_an} ({mois} mois)"
+
+
+def decider_devis(
+    bon: Bon,
+    res: Resolution,
+    jour: date,
+    lire_historique: LireHistoriqueVente | HistoriqueClientVente | dict[str, int] | None = None,
+) -> Decision | None:
+    """Prépare un brouillon de devis pour l'ADV sans inventer aucun prix de fourniture (VEN-2)."""
+    del jour
+    if not _besoin_devis(bon, res):
+        return None
+
+    date_demande = res.date or date.fromisoformat(bon.date)
+    hist = _obtenir_historique(lire_historique, res.client.ref, res.machine.id)
+    age_texte = _decrire_age(res.machine.date_mise_en_service, date_demande)
+
+    pieces_nom = [p for p in (res.machine.libelle, res.machine.marque, res.machine.modele) if p]
+    machine_desc = " ".join(pieces_nom) if pieces_nom else (res.machine.id or "Équipement à préciser")
+    nom_client = res.client.nom or res.client.ref or "Client à préciser"
+
+    brouillon = (
+        f"Demande de devis — Administration des ventes\n"
+        f"Date de demande : {date_demande.isoformat()}\n"
+        f"Client : {nom_client} ({res.client.ref or 'réf. à confirmer'})\n"
+        f"Machine actuelle : {machine_desc} ({res.machine.id or 'sans ID'}) — {age_texte}\n"
+        f"Historique : {hist.nb_pannes_machine_24m} panne(s) sur les 24 derniers mois\n"
+        f"Lignes à chiffrer par l'ADV (prix laissés vides) :\n"
+        f"  1. Fourniture équivalente actuelle : [prix HT à chiffrer]\n"
+        f"  2. Pose : [prix HT à chiffrer]\n"
+        f"  3. Dépose de l'ancien : [prix HT à chiffrer]"
+    )
+
+    preuves = [
+        Preuve(
+            source="devis.csv",
+            cle="date_demande",
+            valeur=date_demande.isoformat(),
+        ),
+        Preuve(
+            source="parc_equipements.csv",
+            cle=res.machine.id or "machine",
+            valeur=f"{machine_desc}, {age_texte}, {hist.nb_pannes_machine_24m} panne(s) / 24 mois",
+        ),
+    ]
+
+    return Decision(
+        id=f"DEC-DEV-{bon.id}",
+        bon_id=bon.id,
+        type="devis",
+        issue="a_valider",
+        titre=f"Préparer devis de remplacement ({nom_client})",
+        montant_cents=None,
+        lignes=[],
+        motif=(
+            f"Demande de devis datée du {date_demande.isoformat()} pour remplacer {machine_desc} "
+            f"({age_texte}, {hist.nb_pannes_machine_24m} panne(s) sur 24 mois) — à chiffrer par l'ADV."
+        ),
+        clauses=[CLAUSE_DEVIS_ADV],
         preuves=preuves,
         brouillon=brouillon,
         statut="en_attente",
