@@ -3,6 +3,7 @@
 import { Check, ChevronDown, Copy, FileSignature, FileText, MessageSquare, Package, Receipt, ShieldCheck, Wind } from "lucide-react";
 import { useState } from "react";
 import { montant } from "@/lib/format";
+import { clausesEnPlus } from "@/lib/preuves";
 import type { Clause, Decision, Ligne, TypeDecision } from "@/lib/types";
 import { Issue } from "./issue";
 
@@ -27,7 +28,7 @@ export function CarteDecision({ decision: d }: { decision: Decision }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-3">
             <h3 className="text-[17px] font-semibold leading-snug text-balance">{d.titre}</h3>
-            {d.montant_cents !== null && (
+            {d.montant_cents !== null && !(d.type === "piece_retour" && d.montant_cents === 0) && (
               <p className="shrink-0 whitespace-nowrap text-xl font-bold tabular-nums">
                 {montant(d.montant_cents)}
                 <span className="ml-1 text-xs font-medium text-gris">HT</span>
@@ -51,7 +52,7 @@ export function CarteDecision({ decision: d }: { decision: Decision }) {
           </summary>
           <div className="space-y-3 px-4 pb-4">
             {d.lignes.length > 0 && <Lignes lignes={d.lignes} />}
-            {d.clauses.map((c) => (
+            {clausesEnPlus(d.clauses, d.lignes).map((c) => (
               <CitationClause key={c.document + c.texte} clause={c} />
             ))}
           </div>

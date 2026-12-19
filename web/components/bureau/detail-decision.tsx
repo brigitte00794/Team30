@@ -6,6 +6,7 @@ import { Brouillon, CitationClause, Lignes } from "@/components/carte-decision";
 import { Issue } from "@/components/issue";
 import { TexteCite } from "@/components/texte-cite";
 import { duree, jourCourt, montant } from "@/lib/format";
+import { clausesEnPlus, lirePreuve, nomMachine } from "@/lib/preuves";
 import type { Action, Bon, ChampCorrige, DecisionFile } from "@/lib/types";
 
 export type Formulaire = null | "refuser" | "corriger";
@@ -27,6 +28,8 @@ export function DetailDecision({
   onAgir: (action: Action) => void;
 }) {
   const bloquee = d.issue === "bloque";
+  const clauses = clausesEnPlus(d.clauses, d.lignes);
+  const preuves = d.preuves.map(lirePreuve).filter((p) => p !== null);
   return (
     <article className="mx-auto max-w-4xl space-y-6">
       <section>
@@ -61,7 +64,7 @@ export function DetailDecision({
         <Objet
           titre="Machine"
           confiance={d.bon.machine.confiance}
-          principal={[d.bon.machine.libelle, d.bon.machine.marque].filter(Boolean).join(" ") || "Non retrouvée"}
+          principal={nomMachine(d.bon.machine.libelle, d.bon.machine.marque) || "Non retrouvée"}
           detail={d.bon.machine.id ?? ""}
         />
         <Objet
@@ -74,7 +77,7 @@ export function DetailDecision({
       <section className="rounded-carte border border-trait bg-carte p-6 shadow-carte">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h2 className="font-titre text-[32px] leading-tight">{d.titre}</h2>
-          {d.montant_cents !== null && (
+          {d.montant_cents !== null && !(d.type === "piece_retour" && d.montant_cents === 0) && (
             <p className="text-[32px] font-bold tabular-nums">
               {montant(d.montant_cents)} <span className="text-sm font-medium text-gris">HT</span>
             </p>
@@ -88,19 +91,17 @@ export function DetailDecision({
             <Lignes lignes={d.lignes} />
           </div>
         )}
-        {d.clauses.length > 0 && (
+        {clauses.length > 0 && (
           <div className="mt-3 space-y-1">
-            {d.clauses.map((c) => (
+            {clauses.map((c) => (
               <CitationClause key={c.document + c.texte} clause={c} />
             ))}
           </div>
         )}
-        {d.preuves.length > 0 && (
+        {preuves.length > 0 && (
           <ul className="mt-3 space-y-1 text-sm text-gris">
-            {d.preuves.map((p) => (
-              <li key={p.source + p.cle}>
-                {p.source} · {p.cle} : {p.valeur}
-              </li>
+            {preuves.map((p) => (
+              <li key={p}>{p}</li>
             ))}
           </ul>
         )}
@@ -129,7 +130,7 @@ export function DetailDecision({
             className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-encre px-5 font-semibold text-papier disabled:opacity-40"
           >
             <Check className="size-5" aria-hidden />
-            Approuver <kbd className="ml-1 font-sans text-sm opacity-60">A</kbd>
+            Approuver <kbd className="ml-1 hidden font-sans lg:inline text-sm opacity-60">A</kbd>
           </button>
           <button
             type="button"
@@ -138,7 +139,7 @@ export function DetailDecision({
             className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-trait bg-carte px-5 font-semibold disabled:opacity-40"
           >
             <Pencil className="size-5" aria-hidden />
-            Corriger <kbd className="ml-1 font-sans text-sm text-gris">C</kbd>
+            Corriger <kbd className="ml-1 hidden font-sans lg:inline text-sm text-gris">C</kbd>
           </button>
           <button
             type="button"
@@ -147,9 +148,9 @@ export function DetailDecision({
             className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-trait bg-carte px-5 font-semibold disabled:opacity-40"
           >
             <X className="size-5" aria-hidden />
-            Refuser <kbd className="ml-1 font-sans text-sm text-gris">R</kbd>
+            Refuser <kbd className="ml-1 hidden font-sans lg:inline text-sm text-gris">R</kbd>
           </button>
-          <span className="text-sm text-gris">J / K : décision suivante / précédente</span>
+          <span className="hidden text-sm text-gris lg:inline">J / K : décision suivante / précédente</span>
         </div>
         {bloquee && (
           <p className="text-[15px] text-bloque">Impossible d&apos;approuver tant que la cause du blocage reste vraie : corrigez le bon ou refusez.</p>

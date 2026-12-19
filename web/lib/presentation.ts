@@ -27,6 +27,12 @@ const DOCUMENTS: [RegExp, string][] = [
 export const CLAUSES: [string, string][] = [
   ["| Travel (flat fee) | €79 excl. VAT | €69 excl. VAT |", "Déplacement (forfait) : 79 € HT en Île-de-France, 69 € HT à Lyon."],
   ["Breakdown repair: travel — included", "Dépannage, déplacement : inclus."],
+  ["When the technician has to come back (part to be ordered, unresolved fault), the return travel is never billed again.", "Quand le technicien doit revenir (pièce à commander, panne non résolue), le déplacement du retour n'est jamais refacturé."],
+  ["Any equipment containing a fluorinated refrigerant whose charge exceeds 5 tonnes CO2 equivalent must undergo a leak inspection at least every 12 months; above 50 t CO2 eq., every 6 months.", "Au-delà de 5 tonnes équivalent CO₂ de fluide, un contrôle d'étanchéité est obligatoire au moins tous les 12 mois ; au-delà de 50 t, tous les 6 mois."],
+  ["An out-of-contract customer who is absent at the appointment pays the travel fee. A contract customer pays nothing.", "Un client hors contrat absent au rendez-vous paie le déplacement. Un client sous contrat ne paie rien."],
+  ["Accounting cut-off rule: a report that has not been invoiced six weeks after the service call is never invoiced.", "Règle comptable : un rapport non facturé six semaines après l'intervention ne l'est jamais."],
+  ["Breakdown repair: travel — included; Breakdown repair: labor — included", "Dépannage, déplacement et main-d'œuvre : inclus."],
+  ["The prices above are list prices; sales reps may grant up to a 10% discount.", "Prix publics ; les commerciaux peuvent accorder jusqu'à 10 % de remise."],
   ["Labor billed per half-hour started, one-hour minimum.", "Main-d'œuvre facturée par demi-heure entamée, une heure minimum."],
   ["Breakdown repair: labor — billed", "Dépannage, main-d'œuvre : facturée."],
   ["Breakdown repair: labor — included", "Dépannage, main-d'œuvre : incluse."],

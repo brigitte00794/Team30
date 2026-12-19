@@ -47,7 +47,7 @@ export function phraseReponse(champ: Champ, reponse: string): string | null {
   if (champ === "resultat") {
     if (/^(?:oui|ouais|yes|ok|c'est bon)\b/.test(t) && !/\b(?:pas|plus)\b/.test(t)) return "C'est réparé, ça marche.";
     if (/^non$/.test(t)) return "Toujours en panne.";
-    if (/manque une piece/.test(t)) return "Il manque une pièce, à commander.";
+    if (/manqu\w* une piece/.test(t)) return "Il manque une pièce, à commander.";
     // « ça marche pas » : on l'écrit noir sur blanc, pour qu'il ne soit jamais lu comme « ça marche ».
     if (new RegExp(EN_PANNE.source).test(t) || /marche toujours pas/.test(t)) return `${r}, toujours en panne.`;
     return RESULTAT.test(t) ? `${r}.` : null;

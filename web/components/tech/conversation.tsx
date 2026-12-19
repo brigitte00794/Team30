@@ -12,6 +12,8 @@ import { type Champ, manques, phraseReponse, QUESTIONS, recit } from "@/lib/dial
 import { EXEMPLES } from "@/lib/exemples";
 import { jourCourt, trierDecisions } from "@/lib/format";
 import type { Question as TypeQuestion, ReponseBon, Technicien, Visite } from "@/lib/types";
+import { nomMachine } from "@/lib/preuves";
+import { transcrire } from "@/lib/transcription";
 import { useDictee } from "@/lib/use-dictee";
 
 type Message = { de: "dicte" | "moi"; texte: string };
@@ -79,12 +81,18 @@ export function Conversation({
   }, [decide]);
 
   useEffect(() => {
-    if (messages.length > 0) finMessages.current?.scrollIntoView({ block: "end" });
+    const fin = finMessages.current;
+    const zone = fin?.closest("main");
+    if (messages.length === 0 || !fin || !zone) return;
+    // La zone change de taille quand le clavier se ferme : on garde la question et ses réponses visibles.
+    const suivre = new ResizeObserver(() => (zone.scrollTop = zone.scrollHeight));
+    suivre.observe(zone);
+    return () => suivre.disconnect();
   }, [messages]);
 
   /** Ce que dit le technicien : une réponse à la question en cours, ou le début d'un bon. */
   function dire(brut: string) {
-    const t = brut.trim();
+    const t = transcrire(brut.trim());
     if (!t || occupe) return;
     if (dictee.ecoute) dictee.arreter();
     setErreur("");
@@ -119,7 +127,7 @@ export function Conversation({
   }
 
   async function envoyer(brut: string) {
-    const t = brut.trim();
+    const t = transcrire(brut.trim());
     if (!t || occupe) return;
     if (dictee.ecoute) dictee.arreter();
     setTexte(t);
@@ -210,7 +218,7 @@ export function Conversation({
   const client = bon ? (bon.client.nom ?? "Client à préciser") : (visite?.client_nom ?? "Autre intervention");
   const sousTitre = bon
     ? [
-        [bon.machine.libelle, bon.machine.marque].filter(Boolean).join(" ") || "Machine à préciser",
+        nomMachine(bon.machine.libelle, bon.machine.marque) || "Machine à préciser",
         bon.contrat.formule ? `Contrat ${bon.contrat.formule}` : "Hors contrat",
       ].join(" · ")
     : visite
@@ -306,8 +314,8 @@ export function Conversation({
         {envoi && (
           <figure ref={bulle} className="ml-8 scroll-mt-3 rounded-[18px] rounded-br-md bg-encre px-4 py-3 text-papier">
             <figcaption className="flex items-center gap-1.5 text-sm text-papier/75">
-              {envoi.secondes !== null ? <Mic className="size-4" aria-hidden /> : <Keyboard className="size-4" aria-hidden />}
-              {envoi.secondes !== null ? `Dicté en ${envoi.secondes} s` : "Écrit"}
+              <Mic className="size-4" aria-hidden />
+              {envoi.secondes !== null ? `Dicté en ${envoi.secondes} s` : "Votre récit"}
             </figcaption>
             <blockquote className="mt-1 text-[17px] leading-relaxed">
               « <TexteCite texte={bon?.texte ?? envoi.texte} citations={bon?.citations ?? []} /> »

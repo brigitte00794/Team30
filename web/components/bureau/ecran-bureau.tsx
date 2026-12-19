@@ -127,18 +127,18 @@ export function EcranBureau() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-trait bg-carte px-5 py-4 lg:px-8">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-trait bg-carte px-5 py-3 lg:px-8 lg:py-4">
         <div className="flex items-baseline gap-3">
           <Link href="/" className="font-titre text-[32px] leading-none">
             Dicte
           </Link>
           <span className="text-[15px] text-gris">Bureau</span>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="rounded-full bg-fait/10 px-3.5 py-2 text-sm font-semibold text-fait">
+        <div className="flex flex-wrap items-center gap-2 lg:gap-3">
+          <span className="rounded-full bg-fait/10 px-3 py-1.5 lg:px-3.5 lg:py-2 text-sm font-semibold text-fait">
             {`${nbSeules ?? "…"} ${nbSeules === 1 ? "traitée seule" : "traitées seules"}`}
           </span>
-          <span className="rounded-full bg-attente/10 px-3.5 py-2 text-sm font-semibold text-attente">
+          <span className="rounded-full bg-attente/10 px-3 py-1.5 lg:px-3.5 lg:py-2 text-sm font-semibold text-attente">
             {liste.length} à valider
           </span>
           <label>
@@ -161,7 +161,7 @@ export function EcranBureau() {
           {MAQUETTE ? (
             <span className="text-sm text-gris">Export indisponible avec les données d&apos;exemple</span>
           ) : (
-            <a href={URL_EXPORT_FACTURES} download className="inline-flex h-11 items-center gap-2 rounded-lg border border-encre px-4 text-sm font-semibold">
+            <a href={URL_EXPORT_FACTURES} download className="hidden h-11 lg:inline-flex items-center gap-2 rounded-lg border border-encre px-4 text-sm font-semibold">
               <Download className="size-4" aria-hidden />
               Exporter les factures (CSV)
             </a>
@@ -218,7 +218,7 @@ export function EcranBureau() {
                         {d.titre}
                         <span className="font-normal text-gris"> · {d.bon.client.nom ?? "client à préciser"}</span>
                       </span>
-                      {d.montant_cents !== null && <span className="whitespace-nowrap font-bold tabular-nums">{montant(d.montant_cents)}</span>}
+                      {d.montant_cents !== null && !(d.type === "piece_retour" && d.montant_cents === 0) && <span className="whitespace-nowrap font-bold tabular-nums">{montant(d.montant_cents)}</span>}
                     </span>
                     <Issue issue={d.issue} />
                     <span className="line-clamp-1 text-sm text-gris">{d.motif}</span>

@@ -32,7 +32,7 @@ const MOTS: Record<string, string> = {
   "Je vous écoute…": "Listening…", "Écrivez votre bon": "Type your report", "Envoyer le bon": "Send the report",
   "Dicter mon bon": "Dictate my report", "Arrêter la dictée": "Stop dictation", "Votre réponse": "Your answer", Répondre: "Answer",
   "Client à préciser": "Customer to confirm", "client à préciser": "customer to confirm", "Machine à préciser": "Machine to confirm", "Hors contrat": "No contract",
-  "Voici ce que j'ai compris": "Here is what I understood", Écouter: "Listen", Arrêter: "Stop", Oui: "Yes", Corriger: "Correct", "C'est envoyé au bureau": "Sent to the back office", "C'est traité, rien à ajouter": "All done, nothing to add", "Voir au bureau": "See in the back office", "Une réparation à facturer": "A repair to invoice", "Un client sous contrat Premium": "A customer with a Premium contract", "Une pièce qui manque": "A missing part", "Le service démarre. Réessayez dans quelques secondes.": "The service is starting. Try again in a few seconds.", "C'est réparé, ça marche.": "It is fixed, it works.",
+  "Voici ce que j'ai compris": "Here is what I understood", Écouter: "Listen", Arrêter: "Stop", Oui: "Yes", Corriger: "Correct", "Votre récit": "Your report", "C'est envoyé au bureau": "Sent to the back office", "C'est traité, rien à ajouter": "All done, nothing to add", "Voir au bureau": "See in the back office", "Une réparation à facturer": "A repair to invoice", "Un client sous contrat Premium": "A customer with a Premium contract", "Une pièce qui manque": "A missing part", "Le service démarre. Réessayez dans quelques secondes.": "The service is starting. Try again in a few seconds.", "C'est réparé, ça marche.": "It is fixed, it works.",
   "C'est réparé.": "It is fixed.", "Il faut commander une pièce.": "A part must be ordered.", "Ce n'est pas encore réparé.": "It is not fixed yet.", "Il faut faire un devis.": "A quote is needed.",
   "Je n'ai pas bien compris le client.": "I did not catch the customer.", "Je n'ai pas compris le temps passé.": "I did not catch the time spent.", "Je n'ai pas compris si c'est réparé.": "I did not catch whether it is fixed.",
   "C'est quel client ?": "Which customer is it?", "C'est quelle machine ?": "Which machine is it?", Autre: "Other",
@@ -128,6 +128,8 @@ const PHRASES: [RegExp, (...m: string[]) => string][] = [
   [/^Main-d'œuvre( retour)? \((\d+)(?:,(\d+))? h\)$/, (_, x, h, d) => `Labour${x ? ", return visit" : ""} (${h}${d ? `.${d}` : ""} h)`],
   [/^Contrôle réglementaire d'étanchéité \((.+)\)$/, (_, a) => `Regulatory leak check (${a.replace(/, périodicité (\d+) mois/, ", every $1 months")})`],
   [/^Prix d'achat pièce (.+)$/, (_, p) => `Part purchase price: ${p}`],
+  [/^(.+?) · (\S+) : (\d+) dans le camion, (\d+) à Gennevilliers, (\d+) à Vénissieux$/, (_, _s, p, c, g, v) => `Stock · ${p}: ${c} in the van, ${g} in Gennevilliers, ${v} in Vénissieux`],
+  [/^(.+?) · Litige évité : (.+)$/, (_, _s, m) => `Dispute avoided: ${nombres(m)}`],
   [/^Forfait main-d'œuvre garantie constructeur$/, () => "Manufacturer flat labour allowance"],
 ];
 

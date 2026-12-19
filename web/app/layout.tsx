@@ -10,6 +10,8 @@ const texte = Inter({ variable: "--police-texte", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Dicte : un vocal, toutes les décisions",
+  // iPhone : pas de soulignement automatique des adresses et numéros dans les textes.
+  formatDetection: { telephone: false, address: false, email: false, date: false },
   description: "Le technicien dit ce qu'il a fait. Dicte prépare la facture, la garantie et la suite.",
 };
 
