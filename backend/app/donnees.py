@@ -222,3 +222,44 @@ def technicien(con, cle: str, agence: str | None = None, jour: date | None = Non
         }
         lignes = [l for l in lignes if l[0] in au_travail]
     return Technicien(*lignes[0]) if len(lignes) == 1 else None
+
+
+def techniciens(con, jour: date) -> list[Technicien]:
+    """Techniciens de terrain présents le jour donné (entrés avant, pas encore partis), par agence puis nom."""
+    places = ", ".join("?" for _ in POSTES_TERRAIN)
+    lignes = con.execute(
+        f"""SELECT matricule, prenom || ' ' || nom, initiales, site, poste FROM salaries
+            WHERE poste IN ({places}) AND CAST(date_entree AS DATE) <= ?
+              AND (nullif(date_sortie, '') IS NULL OR CAST(date_sortie AS DATE) > ?)
+            ORDER BY site, nom, prenom""",
+        [*POSTES_TERRAIN, jour, jour],
+    ).fetchall()
+    return [Technicien(*l) for l in lignes]
+
+
+# --- Visites planifiées du 1er au 5 décembre 2026 (DON-3.1) ----------------------------------------
+
+@dataclass(frozen=True)
+class Visite:
+    planif_id: str
+    creneau: str              # ex. « 08:00-10:00 »
+    client_nom: str
+    client_ref: str
+    equipement_id: str
+    type: str                 # depannage, revisite ou preventive
+    priorite: str
+    statut: str               # planifiee, en_cours ou en_attente_piece
+    piece_attendue: str | None
+
+
+def visites(con, matricule: str, jour: date) -> list[Visite]:
+    """Visites planifiées d'un technicien pour un jour (interventions_planifiees.csv), triées par créneau."""
+    lignes = con.execute(
+        """SELECT planif_id, creneau_prevu, client_nom, client_ref, equipement_id, type, priorite, statut,
+                  nullif(trim(piece_attendue), '')
+           FROM interventions_planifiees
+           WHERE technicien = ? AND CAST(date_prevue AS DATE) = ?
+           ORDER BY creneau_prevu, planif_id""",
+        [matricule, jour],
+    ).fetchall()
+    return [Visite(*l) for l in lignes]

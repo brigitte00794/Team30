@@ -6,9 +6,11 @@ Toute URL hors /api renvoie index.html pour que le routeur du front gère la pag
 import logging
 import threading
 from contextlib import asynccontextmanager
+from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 
 from . import donnees
@@ -57,6 +59,31 @@ def health() -> dict:
         "donnees_chargees": etat["donnees_chargees"],
         "mode_modele": mode_modele(),
     }
+
+
+def base():
+    """Curseur DuckDB propre à la requête (une requête = un fil). 503 tant que les données chargent."""
+    if not etat["donnees_chargees"]:
+        raise HTTPException(status_code=503, detail="Données en cours de chargement, réessayez dans quelques secondes")
+    return etat["con"].cursor()
+
+
+@app.get("/api/techniciens")
+def liste_techniciens() -> list[dict]:
+    """Techniciens de terrain présents aujourd'hui (DON-3.1)."""
+    return [
+        {"id": t.matricule, "nom": t.nom, "initiales": t.initiales, "agence": t.agence}
+        for t in donnees.techniciens(base(), reglages().dicte_aujourdhui)
+    ]
+
+
+@app.get("/api/techniciens/{matricule}/visites")
+def visites_du_jour(matricule: str, jour: date | None = Query(None, alias="date")) -> list[dict]:
+    """Visites planifiées d'un technicien ; sans date, le « jour » de l'application (DICTE_AUJOURDHUI)."""
+    con = base()
+    if donnees.technicien(con, matricule) is None:
+        raise HTTPException(status_code=404, detail=f"Technicien inconnu : {matricule}")
+    return [asdict(v) for v in donnees.visites(con, matricule, jour or reglages().dicte_aujourdhui)]
 
 
 # Page affichée tant que le front n'est pas construit : elle dit la vérité, sans faux résultat.

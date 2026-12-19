@@ -11,6 +11,6 @@
   - Test : un client lyonnais sous Confort à une date donnée ; deux techniciens aux mêmes initiales
   - _Exigences : DON-2.4, DON-2.5_
   - 20 min · S · P1
-- [ ] 3.1 Routes `/api/techniciens` et `/api/techniciens/{id}/visites`
+- [x] 3.1 Routes `/api/techniciens` et `/api/techniciens/{id}/visites`
   - _Exigences : DON-3.1_
   - 10 min · S · P1
