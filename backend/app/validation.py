@@ -4,7 +4,9 @@ L'agent traite seul les cas clairs (issue « valide » → statut « auto ») ; 
 Les décisions elles-mêmes (montants, garanties…) sont calculées par backend/app/decisions/ (specs 04 à 09),
 jamais par le modèle.
 """
+import csv
 import importlib
+import io
 import logging
 import threading
 from dataclasses import dataclass, field
@@ -15,7 +17,7 @@ from .comprendre import (MAX_QUESTIONS, Bon, CitationLue, Lecture, Question, com
                          lire_reponse, questions_a_poser)
 from .config import reglages
 from .contrat_api import Decision
-from .retrouver import Candidat, Index, Recherche, libelle_client, libelle_machine, rechercher
+from .retrouver import Candidat, Index, Recherche, libelle_client, libelle_machine, normaliser_nom, rechercher
 
 journal = logging.getLogger("dicte.validation")
 
@@ -374,3 +376,70 @@ def agir(con, index: Index, decision_id: str, action: str, champs: dict | None =
                        {"bon": _etat_bon(dossier.bon), "decision": _etat_decision(apres)}, champs)
         return apres
     raise ValueError("Action inconnue : approuver, refuser ou corriger")
+
+
+# --- Export CSV des factures (VAL-3) : en mémoire, rien n'est jamais écrit sur le disque ni dans data/ ---
+
+# Aucun document ne donne le taux ; les données le prouvent : les 41 324 factures de factures_idf_sage.csv et
+# factures_lyon_ebp.csv ont une TVA de 20 % du HT (au centime près).
+TAUX_TVA_POURCENT = 20
+AGENCES = {"gennevilliers": "Gennevilliers", "venissieux": "Vénissieux"}
+COLONNES_SAGE = ["numero", "date_facture", "client_ref", "client_libelle", "nature", "intervention_id", "contrat_id",
+                 "montant_ht", "tva", "montant_ttc"]
+COLONNES_EBP = ["N° pièce", "Date", "Code client", "Client", "Nature", "Réf. bon", "Total HT", "TVA", "Total TTC"]
+PREFIXES = {"Gennevilliers": "PROV-FA", "Vénissieux": "PROV-LY-F"}   # numéros provisoires, avant ceux du logiciel
+
+
+def tva_cents(ht_cents: int) -> int:
+    """TVA arrondie au centime le plus proche, en entiers (jamais de float)."""
+    return (ht_cents * TAUX_TVA_POURCENT + 50) // 100
+
+
+def euros_sage(cents: int) -> str:
+    return f"{cents // 100}.{cents % 100:02d}"                       # « 1140.00 »
+
+
+def euros_ebp(cents: int) -> str:
+    return f"{cents // 100:,}".replace(",", " ") + f",{cents % 100:02d}"   # « 1 140,00 »
+
+
+def _factures_validees() -> list[tuple[Bon, Decision, str]]:
+    """Factures approuvées ou automatiques, non nulles, avec leur numéro provisoire par agence."""
+    retenues = [(registre.bons[d.bon_id].bon, d) for d in registre.decisions.values()
+                if d.type == "facture" and d.statut in ("approuvee", "auto") and d.montant_cents]
+    retenues.sort(key=lambda bd: (bd[0].date, bd[0].id, bd[1].id))
+    compteurs: dict[str, int] = {}
+    sortie = []
+    for bon, d in retenues:
+        compteurs[bon.agence] = compteurs.get(bon.agence, 0) + 1
+        sortie.append((bon, d, f"{PREFIXES[bon.agence]}-{compteurs[bon.agence]:04d}"))
+    return sortie
+
+
+def export_factures(agence: str | None = None) -> tuple[bytes, str]:
+    """CSV « proche de Sage » (Gennevilliers) ou « proche d'EBP » (Vénissieux) ; sans agence, tout au format Sage."""
+    if agence:
+        if normaliser_nom(agence) not in AGENCES:
+            raise ValueError("Agence : Gennevilliers ou Vénissieux")
+        agence = AGENCES[normaliser_nom(agence)]
+    factures = [f for f in _factures_validees() if agence is None or f[0].agence == agence]
+    tampon = io.StringIO()
+
+    if agence == "Vénissieux":                                       # EBP : « ; », BOM, 1 140,00, jj/mm/aaaa
+        ecrire = csv.writer(tampon, delimiter=";", lineterminator="\n")
+        ecrire.writerow(COLONNES_EBP)
+        for bon, d, numero in factures:
+            ht, tva = d.montant_cents, tva_cents(d.montant_cents)
+            ecrire.writerow([numero, date.fromisoformat(bon.date).strftime("%d/%m/%Y"), bon.client.ref, bon.client.nom,
+                             "INTERVENTION", bon.id, euros_ebp(ht), euros_ebp(tva), euros_ebp(ht + tva)])
+        return tampon.getvalue().encode("utf-8-sig"), "factures_venissieux_ebp.csv"
+
+    ecrire = csv.writer(tampon, lineterminator="\n")                  # Sage : « , », 1140.00, aaaa-mm-jj
+    ecrire.writerow(COLONNES_SAGE if agence else ["agence", *COLONNES_SAGE])
+    for bon, d, numero in factures:
+        ht, tva = d.montant_cents, tva_cents(d.montant_cents)
+        ligne = [numero, bon.date, bon.client.ref, bon.client.nom, "intervention", bon.id, bon.contrat.id,
+                 euros_sage(ht), euros_sage(tva), euros_sage(ht + tva)]
+        ecrire.writerow(ligne if agence else [bon.agence, *ligne])
+    nom = "factures_gennevilliers_sage.csv" if agence else "factures.csv"
+    return tampon.getvalue().encode("utf-8"), nom

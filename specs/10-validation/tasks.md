@@ -10,7 +10,7 @@
 - [x] 2.2 Journal en ajout seul
   - _Exigences : VAL-2.3_
   - 10 min · S · P2
-- [ ] 3.1 Export CSV factures (EBP / Sage), aucune écriture dans `data/`
+- [x] 3.1 Export CSV factures (EBP / Sage), aucune écriture dans `data/`
   - Test : propriété P3
   - _Exigences : VAL-3.1, VAL-3.2_
   - 15 min · S · P2

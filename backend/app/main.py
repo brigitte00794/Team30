@@ -12,7 +12,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from . import donnees, llm, retrouver, validation
 from .config import reglages
@@ -149,6 +149,15 @@ def agir(decision_id: str, action: Action):
     con = base()
     with erreurs_http():
         return validation.agir(con, etat["index"], decision_id, action.action, action.champs, action.motif)
+
+
+@app.get("/api/export/factures.csv")
+def export_factures(agence: str | None = None) -> Response:
+    """Factures approuvées ou automatiques : Sage (Gennevilliers), EBP (Vénissieux), ou tout (VAL-3.1)."""
+    with erreurs_http():
+        contenu, nom = validation.export_factures(agence or None)
+    return Response(contenu, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{nom}"'})
 
 
 # Page affichée tant que le front n'est pas construit : elle dit la vérité, sans faux résultat.
