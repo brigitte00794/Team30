@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from slowapi.errors import RateLimitExceeded
 
-from . import donnees, limites, llm, retrouver, validation
+from . import donnees, limites, llm, mesure, retrouver, validation
 from .config import reglages
 
 journal = logging.getLogger("dicte")
@@ -164,6 +164,16 @@ def export_factures(agence: str | None = None) -> Response:
         contenu, nom = validation.export_factures(agence or None)
     return Response(contenu, media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{nom}"'})
+
+
+@app.get("/api/direction/{indicateur}/details")
+def details_indicateur(indicateur: str, page: int = Query(1, ge=1), taille: int = Query(50, ge=1, le=1000)) -> dict:
+    """Les lignes sources d'un chiffre de l'écran direction, page par page (MES-1.4)."""
+    con = base()
+    try:
+        return mesure.details(con, etat["index"], reglages().dicte_aujourdhui, indicateur, page, taille)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"Indicateur inconnu : {indicateur}")
 
 
 # Page affichée tant que le front n'est pas construit : elle dit la vérité, sans faux résultat.

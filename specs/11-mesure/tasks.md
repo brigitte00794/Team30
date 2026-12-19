@@ -1,6 +1,6 @@
 # Tâches — 11 Mesure
 
-- [ ] 1.1 `fuite()` valorisée par la spec 04, `factures_a_tort()`, détails cliquables
+- [x] 1.1 `fuite()` valorisée par la spec 04, `factures_a_tort()`, détails cliquables
   - Test : propriété P1
   - _Exigences : MES-1.1, MES-1.2, MES-1.3, MES-1.4_
   - 35 min · S · P2

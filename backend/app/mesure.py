@@ -1,0 +1,251 @@
+"""Spec 11 — Mesure : où Brévane perd de l'argent, avec un chiffre, et quoi faire lundi.
+
+Chaque euro est calculé par les règles de la spec 04 (decider_facture) sur l'historique réel,
+intervention par intervention : jamais une moyenne, jamais un chiffre écrit en dur. Tout est en
+centimes entiers. Les données sont lues dans data/ (lecture seule) par la base de donnees.py.
+"""
+import threading
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+from .decisions.facture import decider_facture
+from .modeles import (Bon, Clause, ClientResolu, ContratBon, ContratResolu, Decision, MachineResolue, PieceBon,
+                      PieceResolue, Resolution)
+
+# Règle de coupure comptable : passé six semaines, un bon non facturé ne le sera jamais.
+DELAI_FACTURATION_JOURS = 42
+CLAUSE_SIX_SEMAINES = Clause(
+    document="conditions_contrats_2026.md",
+    texte="Accounting cut-off rule: a report that has not been invoiced six weeks after the service call "
+          "is never invoiced.",
+)
+RESULTATS = {"resolu", "piece_a_commander", "non_resolu", "devis_a_faire"}
+
+
+# --- L'historique : une ligne par intervention terminée, avec son contrat et sa facture ------------
+
+@dataclass(frozen=True)
+class Passage:
+    id: str
+    agence: str
+    date: date
+    client_ref: str | None
+    client_nom: str | None
+    equipement_id: str | None
+    type: str
+    resultat: str | None
+    duree_min: int | None
+    technicien: str | None
+    contrat_id: str | None
+    formule: str | None
+    facture: str | None             # numéro de la facture liée, None si aucune
+    facture_cents: int | None
+
+
+# Le contrat suit la règle de donnees.contrat_actif : une machine connue du parc n'est couverte que par
+# son propre contrat ; sinon (bons lyonnais en texte libre), c'est le contrat du client à cette date.
+SQL_PASSAGES = """
+WITH i AS (SELECT DISTINCT ON (id) * FROM interventions ORDER BY id),   -- 326 identifiants en double à Paris
+     -- Préparé à part pour que DuckDB fasse des jointures par égalité (rapides), pas des boucles.
+     ct AS (SELECT contrat_id, formule, client_ref, CAST(date_debut AS DATE) AS debut,
+                   coalesce(CAST(nullif(date_fin, '') AS DATE), DATE '9999-12-31') AS fin FROM contrats),
+     pc AS (SELECT equipement_id, nullif(trim(contrat_id), '') AS contrat_id FROM parc)
+SELECT i.id, i.agence, i.date, i.client_ref, cl.nom, i.equipement_id, i.type, i.resultat,
+       i.duree_sur_site_min, i.technicien,
+       CASE WHEN p.equipement_id IS NOT NULL THEN cm.contrat_id ELSE cc.contrat_id END,   -- machine du parc :
+       CASE WHEN p.equipement_id IS NOT NULL THEN cm.formule ELSE cc.formule END,         -- son contrat seul
+       f.numero, f.montant_ht_cents
+FROM i
+LEFT JOIN clients cl ON cl.ref = i.client_ref
+LEFT JOIN pc p ON p.equipement_id = i.equipement_id
+LEFT JOIN ct cm ON cm.contrat_id = p.contrat_id AND cm.debut <= i.date AND cm.fin >= i.date
+LEFT JOIN ct cc ON cc.client_ref = i.client_ref AND cc.debut <= i.date AND cc.fin >= i.date
+LEFT JOIN factures f ON f.intervention_id = i.id
+WHERE i.statut = 'terminee'
+QUALIFY row_number() OVER (PARTITION BY i.id ORDER BY cc.contrat_id NULLS LAST) = 1
+ORDER BY i.id
+"""
+
+
+def passages(con) -> list[Passage]:
+    """Toutes les interventions terminées, Paris et Lyon."""
+    return [Passage(*ligne) for ligne in con.execute(SQL_PASSAGES).fetchall()]
+
+
+def pieces_posees(con) -> dict[str, list[tuple[str, int]]]:
+    """Pièces posées par intervention (pieces_utilisees.csv) : {intervention_id: [(ref, quantité)]}."""
+    par_intervention: dict[str, list[tuple[str, int]]] = {}
+    for intervention, ref, quantite in con.execute(
+        """SELECT intervention_id, ref_piece, sum(coalesce(TRY_CAST(quantite AS INTEGER), 1))
+           FROM pieces_utilisees GROUP BY ALL ORDER BY ALL"""
+    ).fetchall():
+        par_intervention.setdefault(intervention, []).append((ref, int(quantite)))
+    return par_intervention
+
+
+def bon_historique(p: Passage, pieces: list[tuple[str, int]], index) -> tuple[Bon, Resolution]:
+    """Le bon et la résolution d'une intervention passée, pour la valoriser avec la spec 04.
+
+    Client, machine et contrat sont des faits de l'historique : confiance 1,0.
+    """
+    catalogue = index.catalogue
+    bon = Bon(id=p.id, technicien=p.technicien or "—", agence=p.agence, date=p.date, texte="",
+              duree_sur_site_min=p.duree_min, resultat=p.resultat if p.resultat in RESULTATS else None,
+              pieces=[PieceBon(ref=ref, libelle=catalogue[ref].libelle if ref in catalogue else ref, quantite=q,
+                               confiance=1.0) for ref, q in pieces],
+              contrat=ContratBon(id=p.contrat_id, formule=p.formule))
+    pieces_res = []
+    for ref, q in pieces:
+        c = catalogue.get(ref)
+        pieces_res.append(PieceResolue(ref=ref, libelle=c.libelle if c else ref, famille=c.famille if c else None,
+                                       marque=c.marque if c else None, prix_achat_cents=c.prix_achat_cents if c else 0,
+                                       prix_vente_cents=c.prix_vente_cents if c else 0, quantite=q, confiance=1.0))
+    res = Resolution(agence=p.agence, type_intervention=p.type, date=p.date,
+                     client=ClientResolu(ref=p.client_ref, nom=p.client_nom, confiance=1.0),
+                     machine=MachineResolue(id=p.equipement_id, confiance=1.0), pieces=pieces_res,
+                     contrat=ContratResolu(id=p.contrat_id, formule=p.formule, confiance=1.0))
+    return bon, res
+
+
+def valoriser(p: Passage, pieces: dict, index) -> Decision | None:
+    """Ce que la spec 04 aurait facturé pour cette intervention.
+
+    None si l'historique ne permet pas de la chiffrer : 408 interventions parisiennes ont une durée sur
+    site négative (fin saisie avant le début). On ne devine pas une durée : elles sont comptées à part.
+    """
+    if p.duree_min is not None and p.duree_min < 0:
+        return None
+    bon, res = bon_historique(p, pieces.get(p.id, []), index)
+    return decider_facture(bon, res, p.date)
+
+
+def _ligne(p: Passage, decision: Decision) -> dict:
+    """Une ligne de détail cliquable : l'intervention, son client, et la facture calculée."""
+    return {"id": p.id, "agence": p.agence, "date": p.date.isoformat(), "type": p.type,
+            "client_ref": p.client_ref, "client_nom": p.client_nom, "formule": p.formule,
+            "contrat_id": p.contrat_id, "facture": p.facture, "montant_cents": decision.montant_cents or 0,
+            "lignes": [{"libelle": l.libelle, "total_cents": l.total_cents, "offert": l.offert}
+                       for l in decision.lignes]}
+
+
+def _trier(details: list[dict]) -> list[dict]:
+    """Les plus gros montants d'abord (ce qui rapporte le plus à rattraper ou à expliquer)."""
+    return sorted(details, key=lambda d: (-d["montant_cents"], d["date"], d["id"]))
+
+
+def _taux(partie: int, total: int) -> float:
+    """Une proportion (pas un montant) : 4 décimales suffisent à l'affichage."""
+    return round(partie / total, 4) if total else 0.0
+
+
+# --- 1.1 La fuite et les factures à tort -------------------------------------------------------------
+
+def fuite(con, index, jour: date) -> tuple[dict, list[dict]]:
+    """Interventions terminées sans facture, plus de six semaines avant `jour` (MES-1.1, MES-1.2).
+
+    Par agence × type × formule : n terminées, sans facture, à facturer (la spec 04 donne plus de 0 €,
+    c.-à-d. ce que le contrat ne couvre pas) et le montant HT perdu.
+    """
+    seuil = jour - timedelta(days=DELAI_FACTURATION_JOURS)
+    pieces = pieces_posees(con)
+    groupes: dict[tuple, dict] = {}
+    details = []
+    for p in passages(con):
+        if p.date >= seuil:
+            continue
+        cle = (p.agence, p.type, p.formule or "hors contrat")
+        g = groupes.setdefault(cle, {"agence": cle[0], "type": cle[1], "formule": cle[2],
+                                     "n": 0, "sans_facture": 0, "a_facturer": 0, "montant_cents": 0,
+                                     "non_valorisables": 0})
+        g["n"] += 1
+        if p.facture:
+            continue
+        g["sans_facture"] += 1
+        decision = valoriser(p, pieces, index)
+        if decision is None:                  # durée incohérente : comptée, pas chiffrée
+            g["non_valorisables"] += 1
+        elif decision.montant_cents:          # 0 € : tout était couvert par le contrat, rien de perdu
+            g["a_facturer"] += 1
+            g["montant_cents"] += decision.montant_cents
+            details.append(_ligne(p, decision))
+
+    par_groupe = sorted(groupes.values(), key=lambda g: (g["agence"], -g["montant_cents"], g["type"], g["formule"]))
+    par_agence = {}
+    for agence in sorted({g["agence"] for g in par_groupe}):
+        du_site = [g for g in par_groupe if g["agence"] == agence]
+        n, a_facturer = sum(g["n"] for g in du_site), sum(g["a_facturer"] for g in du_site)
+        par_agence[agence] = {"n": n, "sans_facture": sum(g["sans_facture"] for g in du_site),
+                              "a_facturer": a_facturer, "taux_a_facturer": _taux(a_facturer, n),
+                              "non_valorisables": sum(g["non_valorisables"] for g in du_site),
+                              "montant_cents": sum(g["montant_cents"] for g in du_site)}
+    details = _trier(details)
+    total = sum(g["montant_cents"] for g in par_groupe)
+    return {
+        "valeur": total, "unite": "centimes HT", "montant_cents": total, "nb_lignes": len(details),
+        "seuil": seuil.isoformat(), "clause": CLAUSE_SIX_SEMAINES.model_dump(),
+        "periode": f"jusqu'au {(seuil - timedelta(days=1)).isoformat()}",
+        "methode": "Interventions terminées sans facture liée depuis plus de six semaines, chacune valorisée par "
+                   "les règles de facturation (spec 04) avec son contrat du jour : ce que le contrat couvre vaut 0 €. "
+                   "Les interventions à durée négative dans l'export ne sont pas chiffrées (non_valorisables).",
+        "sources": "interventions_idf.csv, interventions_lyon.csv, factures_idf_sage.csv, factures_lyon_ebp.csv, "
+                   "contrats_maintenance.csv, parc_equipements.csv, pieces_utilisees.csv, catalogue_pieces.csv",
+        "par_agence": par_agence, "par_groupe": par_groupe,
+    }, details
+
+
+def factures_a_tort(con, index, jour: date) -> tuple[dict, list[dict]]:
+    """Clients sous contrat facturés alors que la spec 04 ne facture rien : tout était couvert (MES-1.3)."""
+    pieces = pieces_posees(con)
+    details = []
+    for p in passages(con):
+        if not (p.formule and p.facture and p.facture_cents and p.date <= jour):
+            continue
+        decision = valoriser(p, pieces, index)
+        if decision is not None and decision.montant_cents == 0:
+            ligne = _ligne(p, decision)
+            ligne["montant_facture_cents"] = p.facture_cents
+            details.append(ligne)
+    details.sort(key=lambda d: (-d["montant_facture_cents"], d["date"], d["id"]))
+    total = sum(d["montant_facture_cents"] for d in details)
+    par_formule = {}
+    for d in details:
+        f = par_formule.setdefault(d["formule"], {"n": 0, "montant_cents": 0})
+        f["n"] += 1
+        f["montant_cents"] += d["montant_facture_cents"]
+    return {
+        "valeur": total, "unite": "centimes HT", "montant_cents": total, "nb_lignes": len(details),
+        "periode": f"jusqu'au {jour.isoformat()}",
+        "methode": "Interventions facturées à un client sous contrat alors que les règles de facturation (spec 04) "
+                   "donnent 0 € : déplacement, main-d'œuvre et pièces étaient couverts par la formule.",
+        "sources": "factures_idf_sage.csv, factures_lyon_ebp.csv, contrats_maintenance.csv, parc_equipements.csv",
+        "par_formule": par_formule,
+    }, details
+
+
+# --- Tous les indicateurs, calculés une fois par jour et gardés en mémoire --------------------------
+
+INDICATEURS = {"fuite": fuite, "factures_a_tort": factures_a_tort}
+
+_cache: dict[date, dict] = {}
+_verrou = threading.Lock()
+
+
+def vider_cache() -> None:
+    with _verrou:
+        _cache.clear()
+
+
+def calculer(con, index, jour: date) -> dict:
+    """{indicateur: (chiffres, lignes de détail)} pour ce jour ; recalculé seulement si le jour change."""
+    with _verrou:
+        if jour not in _cache:
+            _cache[jour] = {nom: calcul(con, index, jour) for nom, calcul in INDICATEURS.items()}
+        return _cache[jour]
+
+
+def details(con, index, jour: date, indicateur: str, page: int, taille: int) -> dict:
+    """Les lignes sources d'un indicateur, page par page (MES-1.4). KeyError si l'indicateur n'existe pas."""
+    lignes = calculer(con, index, jour)[indicateur][1]
+    debut = (page - 1) * taille
+    return {"indicateur": indicateur, "page": page, "taille": taille, "total": len(lignes),
+            "lignes": lignes[debut:debut + taille]}
