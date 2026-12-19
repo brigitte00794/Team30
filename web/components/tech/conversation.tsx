@@ -7,12 +7,12 @@ import { CarteDecision } from "@/components/carte-decision";
 import { Question } from "@/components/question";
 import { Compris } from "@/components/tech/compris";
 import { TexteCite } from "@/components/texte-cite";
-import { annulerBon, AUJOURDHUI, envoyerBon, listerExemples, repondre } from "@/lib/api";
+import { annulerBon, AUJOURDHUI, envoyerBon, repondre } from "@/lib/api";
 import { type Champ, manques, phraseReponse, QUESTIONS, recit } from "@/lib/dialogue";
+import { EXEMPLES } from "@/lib/exemples";
 import { jourCourt, trierDecisions } from "@/lib/format";
 import type { Question as TypeQuestion, ReponseBon, Technicien, Visite } from "@/lib/types";
 import { useDictee } from "@/lib/use-dictee";
-import { useDonnees } from "@/lib/use-donnees";
 
 type Message = { de: "dicte" | "moi"; texte: string };
 type Envoi = { texte: string; secondes: number | null };
@@ -48,7 +48,6 @@ export function Conversation({
   const [attendu, setAttendu] = useState<Champ | null>(null);
   const finMessages = useRef<HTMLDivElement>(null);
   const dictee = useDictee(setTexte);
-  const exemples = useDonnees(listerExemples, "exemples");
   const champ = useRef<HTMLTextAreaElement>(null);
   const bulle = useRef<HTMLElement>(null);
   const blocExemples = useRef<HTMLDivElement>(null);
@@ -217,7 +216,6 @@ export function Conversation({
     : visite
       ? [visite.machine_libelle, visite.creneau.replace("-", " – ")].filter(Boolean).join(" · ")
       : "Dites le nom du client : Dicte le retrouve.";
-  const exemplesPrets = exemples.etat.statut === "pret" ? exemples.etat.donnees : [];
   // Sans client, machine ou pièce sûrs, une décision n'aurait pas de sens. La plaque, elle, peut attendre.
   const bloquantes = reponse?.questions.filter((x) => x.id !== "plaque") ?? [];
   const message = dictee.erreur || erreur;
@@ -282,11 +280,11 @@ export function Conversation({
                 Le client, la machine, ce que vous avez changé et le temps passé. Dicte prépare le reste.
               </p>
             </div>
-            {exemplesPrets.length > 0 && (
+            {visite === null && (
               <div ref={blocExemples} className="scroll-mt-4">
                 <h2 className="text-[15px] font-semibold">Pas de micro ? Touchez un exemple :</h2>
                 <ul className="mt-2 space-y-2">
-                  {exemplesPrets.map((x) => (
+                  {EXEMPLES.map((x) => (
                     <li key={x.texte}>
                       <button
                         type="button"
@@ -294,7 +292,8 @@ export function Conversation({
                         onClick={() => envoyer(x.texte)}
                         className="w-full rounded-carte border border-trait bg-carte p-4 text-left text-[15px] leading-snug"
                       >
-                        « {x.texte} »
+                        <span className="block font-semibold">{x.titre}</span>
+                        <span data-langue className="mt-1 block text-gris">« {x.texte} »</span>
                       </button>
                     </li>
                   ))}
@@ -334,7 +333,7 @@ export function Conversation({
             {/* Tant qu'on ne sait pas chez qui, sur quoi ou avec quelle pièce, on ne montre aucune décision. */}
             {bloquantes.length === 0 && (
               <>
-                <Compris key={reponse.bon.id} bon={reponse.bon} occupe={occupe} onCorriger={corriger} />
+                <Compris key={reponse.bon.id} bon={reponse.bon} aValider={reponse.decisions.some((d) => d.statut === "en_attente")} occupe={occupe} onCorriger={corriger} />
                 {reponse.bon.texte_en && (
                   <p lang="en" data-langue className="text-[15px] italic text-gris">
                     “{reponse.bon.texte_en}”
@@ -446,7 +445,7 @@ export function Conversation({
               <button
                 type="button"
                 onClick={() => blocExemples.current?.scrollIntoView({ block: "start", behavior: "smooth" })}
-                disabled={envoi !== null || messages.length > 0 || exemplesPrets.length === 0}
+                disabled={envoi !== null || messages.length > 0 || visite !== null}
                 className="min-h-12 min-w-[88px] text-right text-[15px] font-semibold disabled:invisible"
               >
                 Exemples

@@ -55,9 +55,12 @@ const CODES: [RegExp, string][] = [
   [/\(resolu\)/g, "(réparé)"], [/\(piece_a_commander\)/g, "(pièce à commander)"], [/\(non_resolu\)/g, "(pas encore réparé)"], [/\(devis_a_faire\)/g, "(devis à faire)"],
   [/^Message client à valider \(non envoyé \(données fictives\)\)$/, "Message au client"],
   [/\s*\(données fictives\)/g, ""],
+  [/^Tu peux me dire la charge et le fluide sur la plaque \?$/, "Pouvez-vous lire la charge et le fluide sur la plaque ?"],
+  [/\bdans ton camion\b/g, "dans votre camion"],
   // Titres : le montant est déjà affiché à côté.
   [/^Facturer [\d\s\u202f\u00a0]+,\d{2}\s€ HT$/, "Facture"],
   [/^Réclamer garantie (\S+) \([^)]*€ HT\)$/, "Garantie $1 à réclamer"],
+  [/^Ne rien facturer \(0,00\s€ HT — (.+)\)$/, "Rien à facturer : $1"],
   [/^Proposer contrôle d'étanchéité \([^)]*€ HT\)$/, "Contrôle d'étanchéité à proposer"],
 ];
 

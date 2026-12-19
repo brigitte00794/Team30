@@ -32,11 +32,11 @@ const MOTS: Record<string, string> = {
   "Je vous écoute…": "Listening…", "Écrivez votre bon": "Type your report", "Envoyer le bon": "Send the report",
   "Dicter mon bon": "Dictate my report", "Arrêter la dictée": "Stop dictation", "Votre réponse": "Your answer", Répondre: "Answer",
   "Client à préciser": "Customer to confirm", "client à préciser": "customer to confirm", "Machine à préciser": "Machine to confirm", "Hors contrat": "No contract",
-  "Voici ce que j'ai compris": "Here is what I understood", Écouter: "Listen", Arrêter: "Stop", Oui: "Yes", Corriger: "Correct", "Confirmé, merci": "Confirmed, thank you",
+  "Voici ce que j'ai compris": "Here is what I understood", Écouter: "Listen", Arrêter: "Stop", Oui: "Yes", Corriger: "Correct", "C'est envoyé au bureau": "Sent to the back office", "C'est traité, rien à ajouter": "All done, nothing to add", "Voir au bureau": "See in the back office", "Une réparation à facturer": "A repair to invoice", "Un client sous contrat Premium": "A customer with a Premium contract", "Une pièce qui manque": "A missing part", "Le service démarre. Réessayez dans quelques secondes.": "The service is starting. Try again in a few seconds.", "C'est réparé, ça marche.": "It is fixed, it works.",
   "C'est réparé.": "It is fixed.", "Il faut commander une pièce.": "A part must be ordered.", "Ce n'est pas encore réparé.": "It is not fixed yet.", "Il faut faire un devis.": "A quote is needed.",
   "Je n'ai pas bien compris le client.": "I did not catch the customer.", "Je n'ai pas compris le temps passé.": "I did not catch the time spent.", "Je n'ai pas compris si c'est réparé.": "I did not catch whether it is fixed.",
   "C'est quel client ?": "Which customer is it?", "C'est quelle machine ?": "Which machine is it?", Autre: "Other",
-  "Tu peux me dire la charge et le fluide sur la plaque ?": "Can you read me the refrigerant and charge on the plate?", "Plaque illisible": "Plate not readable",
+  "Pouvez-vous lire la charge et le fluide sur la plaque ?": "Can you read me the refrigerant and charge on the plate?", "Plaque illisible": "Plate not readable",
   "Quelle est la charge de gaz sur la plaque, en kg ?": "What is the refrigerant charge on the plate, in kg?",
   "Sans le client, je ne décide rien. Touchez « Corriger » et ajoutez son nom, ou le bureau s'en chargera.": "Without the customer, I decide nothing. Tap “Correct” and add the name, or the office will handle it.",
   "Bonjour ! Racontez-moi votre intervention.": "Hello! Tell me about the job.", "Merci. Il me manque une information.": "Thank you. I need one more detail.",
@@ -53,7 +53,7 @@ const MOTS: Record<string, string> = {
   Déplacement: "Travel", "Main-d'œuvre": "Labour",
   // Bureau
   Tout: "All", Factures: "Invoices", Garanties: "Warranties", Pièces: "Parts", Fluides: "Refrigerants", Contrats: "Contracts", Devis: "Quotes", Messages: "Messages",
-  "Toutes les agences": "All branches", "Export indisponible avec les données d'exemple": "Export not available with sample data", "Exporter les factures (CSV)": "Export invoices (CSV)",
+  "Toutes les agences": "All branches", "Agence": "Branch", "Export indisponible avec les données d'exemple": "Export not available with sample data", "Exporter les factures (CSV)": "Export invoices (CSV)",
   "Chargement de la file…": "Loading the queue…", "Rien à valider.": "Nothing to approve.", "Toutes les décisions de cette vue sont traitées.": "Every decision in this view has been handled.",
   "Ce que le technicien a dit": "What the technician said", Client: "Customer", Machine: "Machine", "Non retrouvé": "Not found", "Non retrouvée": "Not found", Aucune: "None",
   "Pourquoi en attente": "Why it is waiting", "Traité seul": "Handled automatically", Approuver: "Approve", Refuser: "Reject", "J / K : décision suivante / précédente": "J / K: next / previous decision",
@@ -99,6 +99,38 @@ const MOTIFS: [RegExp, (...m: string[]) => string][] = [
   [/\b[Cc]ontrat (Essentiel|Confort|Premium)\b/, (_, f) => `${f} contract`],
 ];
 
+// Phrases entières écrites par le serveur (backend/app/decisions). Une phrase inconnue reste en français.
+const nombres = (s: string) => s.replace(MOTIFS[0][0], (...m) => MOTIFS[0][1](...(m as string[]))).replace(/\bHT\b/g, "excl. VAT");
+const contrat = (s: string) => (s === "hors contrat" ? "no contract" : s.replace(/^contrat (.+)$/, "$1 contract"));
+const VISITES: Record<string, string> = { "dépannage": "Repair", retour: "Return visit", "contrôle d'étanchéité": "Leak check", "visite préventive": "Preventive visit" };
+const A_CONFIRMER: [string, string][] = [
+  ["client à confirmer", "customer to confirm"], ["machine à confirmer", "machine to confirm"], ["contrat à confirmer", "contract to confirm"], ["pièce à confirmer", "part to confirm"],
+  ["durée sur site manquante", "time on site missing"], ["photo de la plaque manquante", "photo of the nameplate missing"], ["montant ≥ 1 500,00 € HT à valider", "amount over €1,500 excl. VAT to approve"],
+];
+const liste = (s: string) => A_CONFIRMER.reduce((t, [fr, en]) => t.replace(fr, en), s);
+const etat = (s: string) => s.replace("à commander", "to order").replace("dans votre camion", "in your van").replace("au magasin", "in the warehouse");
+const evite = (s?: string) => (s ? nombres(s).replace(/ Litige évité : (.+) couverts par le contrat (\w+)\./, " Dispute avoided: $1 covered by the $2 contract.") : "");
+const PHRASES: [RegExp, (...m: string[]) => string][] = [
+  [/^Rien à facturer : (.+)$/, (_, c) => `Nothing to invoice: ${contrat(c)}`],
+  [/^Intervention \((.+?)\) à (\S+) \((.+?)\) estimée à (.+? HT) — à valider \((.+)\)\.( Litige .+)?$/, (_, t, a, c, m, l, e) => `${VISITES[t] ?? "Job"} in ${a} (${contrat(c)}), estimated at ${nombres(m)}. To approve: ${liste(l)}.${evite(e)}`],
+  [/^Intervention \((.+?)\) à (\S+) \((.+?)\) : (.+? HT)\.( Litige .+)?$/, (_, t, a, c, m, e) => `${VISITES[t] ?? "Job"} in ${a} (${contrat(c)}): ${nombres(m)}.${evite(e)}`],
+  [/^Garantie (\S+) réclamable \((.+? HT), limite (\S+)\) — à compléter : (.+)\.$/, (_, f, m, d, l) => `${f} warranty can be claimed (${nombres(m)}, deadline ${d}). To complete: ${liste(l)}.`],
+  [/^Pièce (\S+) sous garantie (\S+) \((\d+) mois\) : réclamer (.+? HT) avant le (\S+)\.$/, (_, p, f, n, m, d) => `Part ${p} under ${f} warranty (${n} months): claim ${nombres(m)} before ${d}.`],
+  [/^Équipement à (\S+) t éq\. CO₂ \((\S+) kg (\S+), seuil (\d+) mois, (.+)\) : contrôle obligatoire (.+)\.$/, (_, t, k, g, n, i, s) =>
+    `${t.replace(",", ".")} t CO₂ eq. (${k} kg ${g}, every ${n} months, ${i === "aucun contrôle enregistré" ? "no check on record" : i.replace("dernier contrôle", "last check")}): mandatory leak check due, ${s.includes("hors contrat") ? `to offer at ${nombres(s.replace(/^.* à (?=\d)/, ""))}` : "included in the contract"}.`],
+  [/^Pièce (.+?) : (à commander|dans votre camion|au magasin.*)$/, (_, p, s) => `Part ${p}: ${etat(s)}`],
+  [/^Pièce (.+?) \((\S+)\) : (.+?)\.( Retour à planifier \(déplacement non refacturé\)\.)?( Suggestion .+)?$/, (_, p, ref, s, x) => `Part ${p} (${ref}): ${etat(s)}.${x ? " Return visit to plan (travel not billed again)." : ""}`],
+  [/^Brouillon de message pour (.+) \(.+\) — non envoyé\.$/, (_, n) => `Draft message for ${n}, not sent.`],
+  [/^(.+) est hors contrat avec (\d+) dépannages sur 12 mois \((.+) facturés\) : proposer Confort \((.+)\/an\) ou Essentiel \((.+)\/an\)\.$/, (_, n, k, p, c, e) => `${n} has no contract and had ${k} repairs in 12 months (${nombres(p)} invoiced): offer Confort (${nombres(c)}/year) or Essentiel (${nombres(e)}/year).`],
+  [/^Proposer contrat Confort \(.+$/, () => "Offer a Confort contract"],
+  [/^Déplacement forfaitaire \((.+)\)$/, (_, a) => `Travel, flat fee (${a})`],
+  [/^Déplacement retour \((.+)\)(.*)$/, (_, a, x) => `Return travel (${a})${x ? ", not billed again" : ""}`],
+  [/^Main-d'œuvre( retour)? \((\d+)(?:,(\d+))? h\)$/, (_, x, h, d) => `Labour${x ? ", return visit" : ""} (${h}${d ? `.${d}` : ""} h)`],
+  [/^Contrôle réglementaire d'étanchéité \((.+)\)$/, (_, a) => `Regulatory leak check (${a.replace(/, périodicité (\d+) mois/, ", every $1 months")})`],
+  [/^Prix d'achat pièce (.+)$/, (_, p) => `Part purchase price: ${p}`],
+  [/^Forfait main-d'œuvre garantie constructeur$/, () => "Manufacturer flat labour allowance"],
+];
+
 const cle = (s: string) => s.replace(/’/g, "'").replace(/[\s\u202f\u00a0]+/g, " ").trim();
 const clauseAnglaise = (en: string) => (en.startsWith("|") ? en.split("|").map((c) => c.trim()).filter(Boolean).join(" · ") : en.replace(/ \(`[^`]*`\)/, ""));
 const INDEX = new Map([
@@ -110,7 +142,12 @@ const INDEX = new Map([
 export function enAnglais(texte: string): string {
   const coeur = texte.trim();
   if (!coeur) return texte;
-  const exact = INDEX.get(cle(coeur));
+  let exact = INDEX.get(cle(coeur));
+  if (!exact) {
+    const normal = coeur.replace(/[\u202f\u00a0]/g, " ");
+    const phrase = PHRASES.find(([motif]) => motif.test(normal));
+    if (phrase) exact = normal.replace(phrase[0], (...m) => phrase[1](...(m as string[])));
+  }
   let en = exact ?? coeur;
   // Une phrase entière écrite par le serveur reste en français : mieux que moitié-moitié.
   if (!exact && coeur.length <= 90) for (const [motif, par] of MOTIFS) en = en.replace(motif, (...m) => par(...(m as string[])));

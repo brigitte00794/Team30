@@ -2,7 +2,7 @@
 
 import { CircleCheck, Download } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { Issue } from "@/components/issue";
 import { agir, listerFile, listerTechniciens, MAQUETTE, URL_EXPORT_FACTURES } from "@/lib/api";
 import { jourCourt, LIBELLE_TYPE, montant } from "@/lib/format";
@@ -26,6 +26,10 @@ function compteRendu(d: Decision, apres: Decision, action: Action): string {
   return `« ${d.titre} » corrigée et recalculée, montant inchangé.`;
 }
 
+/** /bureau?bon=BON-0001 : on arrive depuis le téléphone, directement sur la décision de ce bon. */
+const bonDemande = () => new URLSearchParams(window.location.search).get("bon");
+const rien = () => () => {};
+
 /** L'assistante ne voit que les cas douteux, et tranche en un clic, preuve sous les yeux (spec 13). */
 export function EcranBureau() {
   const [type, setType] = useState<TypeDecision | null>(null);
@@ -42,7 +46,8 @@ export function EcranBureau() {
   const recues = attente.etat.statut === "pret" ? attente.etat.donnees : (attente.derniere ?? []);
   const dansLaVue = (d: DecisionFile) => (agence === "" || d.bon.agence === agence) && (type === null || d.type === type);
   const liste = recues.filter(dansLaVue);
-  const selection = liste.find((d) => d.id === choisie) ?? liste[0] ?? null;
+  const bon = useSyncExternalStore(rien, bonDemande, () => null);
+  const selection = liste.find((d) => d.id === choisie) ?? liste.find((d) => d.bon_id === bon) ?? liste[0] ?? null;
   const nbSeules = seules.etat.statut === "pret" ? seules.etat.donnees.filter((d) => agence === "" || d.bon.agence === agence).length : null;
   const nomTechnicien = (id: string) =>
     (techniciens.etat.statut === "pret" ? techniciens.etat.donnees.find((t) => t.id === id)?.nom : undefined) ?? `Technicien ${id}`;
@@ -61,6 +66,13 @@ export function EcranBureau() {
     zone.scrollTop = 0;
     if (!window.matchMedia("(min-width: 1024px)").matches) zone.scrollIntoView({ block: "start" });
   }
+
+  // Arrivée depuis le téléphone du technicien : dès que sa décision est chargée, on l'amène à l'écran.
+  const arrivee = bon !== null && liste.some((d) => d.bon_id === bon);
+  const surArrivee = useEffectEvent(montrer);
+  useEffect(() => {
+    if (arrivee) surArrivee();
+  }, [arrivee]);
 
   function bouger(sens: 1 | -1) {
     if (liste.length === 0) return;

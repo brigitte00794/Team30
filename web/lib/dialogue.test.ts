@@ -29,7 +29,7 @@ test("les réponses courtes deviennent des phrases, le reste est refusé", () =>
   assert.equal(phraseReponse("client", "bonjour"), null);
   assert.equal(phraseReponse("duree", "45"), "45 minutes sur place.");
   assert.equal(phraseReponse("duree", "je sais plus"), null);
-  assert.equal(phraseReponse("resultat", "oui"), "C'est réparé.");
+  assert.equal(phraseReponse("resultat", "oui"), "C'est réparé, ça marche.");
   assert.equal(phraseReponse("resultat", "non"), "Toujours en panne.");
   assert.equal(phraseReponse("resultat", "ça marche pas"), "ça marche pas, toujours en panne.");
   assert.equal(phraseReponse("travail", "bonjour"), null);

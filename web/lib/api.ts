@@ -1,5 +1,5 @@
 // Tous les appels au serveur passent par ici, en chemin relatif : next.config.ts redirige /api vers le back.
-import { presenter } from "./presentation";
+import { presenter, texteClair } from "./presentation";
 import type {
   Action,
   Bon,
@@ -38,7 +38,13 @@ async function appeler<T>(chemin: string, corps?: unknown): Promise<T> {
   }
   if (r.status === 429) throw new Error("Trop de demandes en même temps. Réessayez dans une minute.");
   const type = r.headers.get("content-type") ?? "";
-  if (!r.ok || !type.includes("json")) throw new Error(PANNE);
+  if (r.status === 503) throw new Error("Le service démarre. Réessayez dans quelques secondes.");
+  if (!r.ok) {
+    // Une action refusée dit pourquoi (« Client inconnu… », « Décision bloquée… ») : on le montre.
+    const detail = type.includes("json") ? (await r.json().catch(() => null))?.detail : null;
+    throw new Error(r.status < 500 && typeof detail === "string" && detail !== "Not Found" ? texteClair(detail) : PANNE);
+  }
+  if (!type.includes("json")) throw new Error(PANNE);
   return presenter((await r.json()) as T);
 }
 

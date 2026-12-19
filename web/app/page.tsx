@@ -5,7 +5,8 @@ import Link from "next/link";
 const PORTES = [
   { href: "/tech", nom: "Technicien", role: "Dicter un bon depuis son téléphone", pret: true },
   { href: "/bureau", nom: "Bureau", role: "Valider les cas douteux en un clic", pret: true },
-  { href: "/direction", nom: "Direction", role: "Voir l'argent perdu et ce qu'on récupère", pret: true },
+  // À remettre quand ses chiffres seront vérifiés :
+  // { href: "/direction", nom: "Direction", role: "Voir l'argent perdu et ce qu'on récupère", pret: true },
 ];
 
 export default function Accueil() {

@@ -45,7 +45,7 @@ export function phraseReponse(champ: Champ, reponse: string): string | null {
   const r = reponse.trim().replace(/[.\s]+$/, "");
   const t = simple(r);
   if (champ === "resultat") {
-    if (/^(?:oui|ouais|yes|ok|c'est bon)\b/.test(t) && !/\b(?:pas|plus)\b/.test(t)) return "C'est réparé.";
+    if (/^(?:oui|ouais|yes|ok|c'est bon)\b/.test(t) && !/\b(?:pas|plus)\b/.test(t)) return "C'est réparé, ça marche.";
     if (/^non$/.test(t)) return "Toujours en panne.";
     if (/manque une piece/.test(t)) return "Il manque une pièce, à commander.";
     // « ça marche pas » : on l'écrit noir sur blanc, pour qu'il ne soit jamais lu comme « ça marche ».

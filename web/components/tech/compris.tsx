@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Pencil, Square, Volume2 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { duree } from "@/lib/format";
 import type { Bon } from "@/lib/types";
@@ -26,7 +27,7 @@ export function phrases(bon: Bon): string[] {
 const rien = () => () => {};
 
 /** « C'est bien ça ? » : lu à l'écran ou écouté, puis confirmé d'un seul toucher. */
-export function Compris({ bon, occupe, onCorriger }: { bon: Bon; occupe: boolean; onCorriger: () => void }) {
+export function Compris({ bon, aValider, occupe, onCorriger }: { bon: Bon; aValider: boolean; occupe: boolean; onCorriger: () => void }) {
   const [confirme, setConfirme] = useState(false);
   const [parle, setParle] = useState(false);
   const voix = useSyncExternalStore(rien, () => "speechSynthesis" in window, () => false);
@@ -69,10 +70,17 @@ export function Compris({ bon, occupe, onCorriger }: { bon: Bon; occupe: boolean
         ))}
       </ul>
       {confirme ? (
-        <p role="status" className="mt-4 flex items-center gap-2 font-semibold text-fait">
-          <Check className="size-5" aria-hidden />
-          Confirmé, merci
-        </p>
+        <div className="mt-4 rounded-lg bg-fait/10 p-4">
+          <p role="status" className="flex items-center gap-2 text-[17px] font-semibold text-fait">
+            <Check className="size-5" aria-hidden />
+            {aValider ? "C'est envoyé au bureau" : "C'est traité, rien à ajouter"}
+          </p>
+          {aValider && (
+            <Link href={`/bureau?bon=${encodeURIComponent(bon.id)}`} className="mt-1 inline-flex min-h-12 items-center font-semibold underline underline-offset-4">
+              Voir au bureau
+            </Link>
+          )}
+        </div>
       ) : (
         <div className="mt-4 grid grid-cols-2 gap-3">
           <button
