@@ -1,0 +1,90 @@
+[
+  {
+    "id": "L1", "source": "interventions_lyon.csv LY26-4823 (Observations)", "technicien": "RMA",
+    "texte": "POMPE DE VIDANGE HS, REF POMPE-THE-100 PAS DANS LE VEHICULE. PIECE À COMMANDER, REVISITE À PLANIFIER.",
+    "attendu": {"pieces": [{"mention": "POMPE-THE-100", "quantite": 1, "manquante": true}],
+                "resultat": "piece_a_commander", "retour_prevu": true},
+    "citations": [{"champ": "pieces", "extrait": "POMPE-THE-100"}, {"champ": "resultat", "extrait": "PIECE À COMMANDER"},
+                  {"champ": "retour_prevu", "extrait": "REVISITE À PLANIFIER"}]
+  },
+  {
+    "id": "L2", "source": "interventions_lyon.csv LY26-3443 (Observations)", "technicien": "DDE",
+    "texte": "Diag compresseur hermétique HS (COMP-KAL-100). Pas en stock camion. Client prévenu, cder pièce.",
+    "attendu": {"pieces": [{"mention": "COMP-KAL-100", "quantite": 1, "manquante": true}], "resultat": "piece_a_commander"},
+    "citations": [{"champ": "pieces", "extrait": "COMP-KAL-100"}, {"champ": "resultat", "extrait": "cder pièce"}]
+  },
+  {
+    "id": "L3", "source": "interventions_lyon.csv LY26-1140 (Observations)", "technicien": "MFR",
+    "texte": "Contrôle d'étanchéité : micro-fuite sur raccord flare, resserré, recontrôle OK. Ajout 0,3 kg.",
+    "attendu": {"type_visite": "controle_etancheite", "resultat": "resolu"},
+    "citations": [{"champ": "type_visite", "extrait": "Contrôle d'étanchéité"}, {"champ": "resultat", "extrait": "recontrôle OK"}]
+  },
+  {
+    "id": "L4", "source": "interventions_lyon.csv LY26-0155 (Observations)", "technicien": "SLE",
+    "texte": "PAS TROUVE LA CAUSE. REPASSER AVEC LE MANIFOLD.",
+    "attendu": {"resultat": "non_resolu", "retour_prevu": true},
+    "citations": [{"champ": "resultat", "extrait": "PAS TROUVE LA CAUSE"}, {"champ": "retour_prevu", "extrait": "REPASSER"}]
+  },
+  {
+    "id": "L5", "source": "interventions_lyon.csv LY26-2962 (Observations)", "technicien": "HDU",
+    "texte": "ne fait plus de glaçons -> sonde de température ntc défectueux. Remplacement SONDE-UNI-121. T° ok après 40 min.",
+    "attendu": {"pieces": [{"mention": "SONDE-UNI-121", "quantite": 1, "manquante": false}], "resultat": "resolu"},
+    "citations": [{"champ": "pieces", "extrait": "SONDE-UNI-121"}, {"champ": "resultat", "extrait": "T° ok"}]
+  },
+  {
+    "id": "D1", "source": "dicté — visite PLAN-2026-0008 (E059, EQ-110282)", "technicien": "E059",
+    "texte": "Pizzeria Fratelli, la chambre froide de la cave. J'ai changé le compresso, la réf COMP-KAL-114. 1 h 20 sur place, c'est reparti.",
+    "attendu": {"client_mention": "Pizzeria Fratelli", "machine_mention": "la chambre froide de la cave",
+                "pieces": [{"mention": "COMP-KAL-114", "quantite": 1, "manquante": false}],
+                "duree_sur_site_min": 80, "resultat": "resolu"},
+    "citations": [{"champ": "client_mention", "extrait": "Pizzeria Fratelli"},
+                  {"champ": "machine_mention", "extrait": "la chambre froide de la cave"},
+                  {"champ": "pieces", "extrait": "COMP-KAL-114"}, {"champ": "duree_sur_site_min", "extrait": "1 h 20"},
+                  {"champ": "resultat", "extrait": "c'est reparti"}]
+  },
+  {
+    "id": "D2", "source": "dicté — visite PLAN-2026-0064 (E085, EQ-171743)", "technicien": "E085",
+    "texte": "Le Saigon Bis, la machine à glaçons. J'ai posé l'électrovanne mais il me manquait le joint, faut repasser. Trois quarts d'heure sur place.",
+    "attendu": {"client_mention": "Le Saigon Bis", "machine_mention": "la machine à glaçons",
+                "pieces": [{"mention": "électrovanne", "quantite": 1, "manquante": false},
+                           {"mention": "joint", "quantite": 1, "manquante": true}],
+                "duree_sur_site_min": 45, "resultat": "piece_a_commander", "retour_prevu": true},
+    "citations": [{"champ": "client_mention", "extrait": "Le Saigon Bis"},
+                  {"champ": "machine_mention", "extrait": "la machine à glaçons"},
+                  {"champ": "pieces", "extrait": "électrovanne"}, {"champ": "pieces", "extrait": "joint"},
+                  {"champ": "duree_sur_site_min", "extrait": "Trois quarts d'heure"},
+                  {"champ": "resultat", "extrait": "il me manquait le joint"}, {"champ": "retour_prevu", "extrait": "faut repasser"}]
+  },
+  {
+    "id": "D3", "source": "dicté — visite PLAN-2026-0081 (E104, EQ-249616)", "technicien": "E104",
+    "texte": "Bar de la Mairie, l'armoire réfrigérée en cave. Recharge de fluide FLUID-UNI-170, une heure vingt sur place, ça marche.",
+    "attendu": {"client_mention": "Bar de la Mairie", "machine_mention": "l'armoire réfrigérée en cave",
+                "pieces": [{"mention": "FLUID-UNI-170", "quantite": 1, "manquante": false}],
+                "duree_sur_site_min": 80, "resultat": "resolu"},
+    "citations": [{"champ": "client_mention", "extrait": "Bar de la Mairie"},
+                  {"champ": "machine_mention", "extrait": "l'armoire réfrigérée en cave"},
+                  {"champ": "pieces", "extrait": "FLUID-UNI-170"}, {"champ": "duree_sur_site_min", "extrait": "une heure vingt"},
+                  {"champ": "resultat", "extrait": "ça marche"}]
+  },
+  {
+    "id": "D4", "source": "dicté — visite PLAN-2026-0146 (E091, EQ-137059)", "technicien": "E091",
+    "texte": "La Olivier, le lave-vaisselle à capot ne vidange plus. Pompe de vidange HS, j'en avais pas dans le camion, à commander. 35 min.",
+    "attendu": {"client_mention": "La Olivier", "machine_mention": "le lave-vaisselle à capot",
+                "pieces": [{"mention": "Pompe de vidange", "quantite": 1, "manquante": true}],
+                "duree_sur_site_min": 35, "resultat": "piece_a_commander"},
+    "citations": [{"champ": "client_mention", "extrait": "La Olivier"},
+                  {"champ": "machine_mention", "extrait": "le lave-vaisselle à capot"},
+                  {"champ": "pieces", "extrait": "Pompe de vidange"}, {"champ": "duree_sur_site_min", "extrait": "35 min"},
+                  {"champ": "resultat", "extrait": "à commander"}]
+  },
+  {
+    "id": "D5", "source": "dicté — visite PLAN-2026-0144 (E081, EQ-215563)", "technicien": "E081",
+    "texte": "Chez des Artistes, contrôle d'étanchéité sur la vitrine. Sur la plaque : 0,95 kg de R134a. Pas de fuite, tout est OK. 40 minutes.",
+    "attendu": {"client_mention": "Chez des Artistes", "machine_mention": "la vitrine", "type_visite": "controle_etancheite",
+                "fluide": "R134a", "charge_kg": "0.95", "duree_sur_site_min": 40, "resultat": "resolu"},
+    "citations": [{"champ": "client_mention", "extrait": "Chez des Artistes"}, {"champ": "machine_mention", "extrait": "la vitrine"},
+                  {"champ": "type_visite", "extrait": "contrôle d'étanchéité"}, {"champ": "fluide", "extrait": "R134a"},
+                  {"champ": "charge_kg", "extrait": "0,95 kg"}, {"champ": "duree_sur_site_min", "extrait": "40 minutes"},
+                  {"champ": "resultat", "extrait": "tout est OK"}]
+  }
+]

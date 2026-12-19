@@ -85,6 +85,8 @@ def appeler(systeme: str, texte: str, schema: type[BaseModel]) -> BaseModel | No
     if mode() != "modele":
         return None
     r = reglages()
+    # Le texte ne peut pas fermer la balise <bon> pour se faire passer pour une consigne.
+    texte = texte.replace("<bon>", "").replace("</bon>", "")
     messages = [{"role": "system", "content": systeme}, {"role": "user", "content": f"<bon>{texte}</bon>"}]
     format_json = True
     for _tentative in range(2):  # premier essai + une relance au plus
