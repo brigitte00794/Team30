@@ -17,8 +17,8 @@ from .comprendre import (MAX_QUESTIONS, CitationLue, Lecture, Question, comprend
                          lire_reponse, questions_a_poser)
 from .config import reglages
 from .modeles import Bon, Decision, Resolution
-from .retrouver import (Candidat, Index, Recherche, libelle_client, libelle_machine, normaliser_nom, rechercher,
-                        vers_resolution)
+from .retrouver import (Candidat, Index, Recherche, libelle_client, libelle_machine, normaliser_nom, pieces_distinctes,
+                        rechercher, vers_resolution)
 
 journal = logging.getLogger("dicte.validation")
 
@@ -217,7 +217,7 @@ def assembler_bon(bon_id: str, technicien, jour: date, texte: str, lecture: Lect
                    "confiance": meilleur_score(recherche.candidats_machines)}
 
     pieces = []
-    for p in recherche.pieces:
+    for p in pieces_distinctes(recherche):
         if p.choix:
             pieces.append({"ref": p.choix.ref, "libelle": index.catalogue[p.choix.ref].libelle,
                            "quantite": p.lue.quantite, "confiance": p.choix.score})

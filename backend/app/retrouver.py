@@ -456,6 +456,20 @@ def _en_dict(candidats: list[Candidat]) -> list[dict]:
     return [{"ref": c.ref, "libelle": c.libelle, "score": c.score} for c in candidats]
 
 
+def pieces_distinctes(recherche: Recherche) -> list:
+    """Une même référence lue deux fois (« le compresseur… COMP-GLA-100 ») n'est qu'une pièce :
+    jamais facturée ni réclamée en garantie deux fois. Les questions gardent leurs numéros."""
+    vues, gardees = set(), []
+    for p in recherche.pieces:
+        cle = (p.choix.ref, p.lue.manquante) if p.choix else None
+        if cle in vues:
+            continue
+        if cle:
+            vues.add(cle)
+        gardees.append(p)
+    return gardees
+
+
 def vers_resolution(recherche: Recherche, index: Index, technicien, jour: date) -> Resolution:
     """Remplit la Resolution de modeles.py à partir de la Recherche (RES-1 à RES-3).
 
@@ -504,7 +518,7 @@ def vers_resolution(recherche: Recherche, index: Index, technicien, jour: date) 
 
     # Pièces : référence et prix du catalogue ; « manquante » = à commander, pas posée (donc pas facturée).
     pieces = []
-    for p in recherche.pieces:
+    for p in pieces_distinctes(recherche):
         cat = index.catalogue.get(p.choix.ref) if p.choix else None
         if cat:
             pieces.append(PieceResolue(ref=cat.ref, libelle=cat.libelle, famille=cat.famille, marque=cat.marque,
