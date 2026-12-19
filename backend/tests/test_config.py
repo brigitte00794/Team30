@@ -1,0 +1,34 @@
+"""Spec 00 — tâche 2.1 : la clé vient uniquement de l'environnement (SOC-2.1, SOC-2.3)."""
+import re
+import subprocess
+from pathlib import Path
+
+from backend.app import config, main
+
+RACINE = Path(__file__).resolve().parents[2]
+
+
+def test_sans_cle_le_mode_est_regles(monkeypatch):
+    monkeypatch.delenv("MODEL_API_KEY", raising=False)
+    config.reglages.cache_clear()
+    assert main.mode_modele() == "regles"
+
+
+def test_avec_cle_le_mode_est_modele(monkeypatch):
+    monkeypatch.setenv("MODEL_API_KEY", "cle-de-test")
+    config.reglages.cache_clear()
+    assert main.mode_modele() == "modele"
+    config.reglages.cache_clear()
+
+
+def test_aucun_secret_dans_le_depot():
+    # Propriété P2 : aucune valeur de clé dans les fichiers suivis par git.
+    fichiers = subprocess.run(["git", "ls-files"], cwd=RACINE, capture_output=True, text=True).stdout.split()
+    motif = re.compile(r"MODEL_API_KEY\s*=\s*['\"]?[A-Za-z0-9_\-]{8,}|sk-[A-Za-z0-9]{20,}")
+    for nom in fichiers:
+        if nom.startswith("data/"):
+            continue
+        chemin = RACINE / nom
+        if chemin.suffix in {".py", ".md", ".json", ".toml", ".txt", ".example", ".ts", ".tsx", ".mjs", ".yml", ".yaml", ""}:
+            texte = chemin.read_text(encoding="utf-8", errors="ignore")
+            assert not motif.search(texte), f"Secret possible dans {nom}"

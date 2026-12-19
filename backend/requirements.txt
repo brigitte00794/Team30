@@ -1,0 +1,11 @@
+# Dépendances du back-end Dicte (bibliothèques open source publiques).
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+duckdb==1.5.6
+rapidfuzz==4.0.1
+pydantic-settings==2.16.4
+openai==3.74.1
+slowapi==0.1.10
+# Tests
+pytest==9.2.0
+httpx==0.28.1

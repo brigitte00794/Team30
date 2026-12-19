@@ -1,0 +1,12 @@
+.git
+web
+specs
+docs
+templates
+.agents
+.github
+.vscode
+**/__pycache__
+**/node_modules
+.env
+.env.*
