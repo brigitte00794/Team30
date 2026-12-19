@@ -18,6 +18,6 @@ Rôles : **S** Stéphane, **B** Brigitte. Priorité : **P1** indispensable, **P2
   - Test : 21 appels en une minute → 429 ; clé absente → `mode_modele: "regles"`
   - _Exigences : SOC-2.2, SOC-2.3_
   - 20 min · S · P2
-- [ ] 3.1 Chargement des données en tâche de fond au démarrage, `donnees_chargees` dans `/api/health`
+- [x] 3.1 Chargement des données en tâche de fond au démarrage, `donnees_chargees` dans `/api/health`
   - _Exigences : SOC-3.1_
   - 10 min · S · P1

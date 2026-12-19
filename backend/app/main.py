@@ -3,21 +3,45 @@
 Un seul service (SOC-1.1) : l'API sous /api, et le front construit (frontend/dist) sous /.
 Toute URL hors /api renvoie index.html pour que le routeur du front gère la page.
 """
+import logging
+import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 
+from . import donnees
 from .config import reglages
+
+journal = logging.getLogger("dicte")
 
 VERSION = "0.1.0"
 RACINE = Path(__file__).resolve().parents[2]       # racine du dépôt
 DOSSIER_FRONT = RACINE / "frontend" / "dist"        # sortie de « npm run build »
 
-app = FastAPI(title="Dicte", version=VERSION)
+# État partagé du service : la connexion DuckDB arrive quand le chargement est fini.
+etat = {"donnees_chargees": False, "con": None}
 
-# État partagé du service, rempli au démarrage (voir tâche 3.1 : chargement des données).
-etat = {"donnees_chargees": False}
+
+def _charger_en_fond() -> None:
+    """Charge data/ sans bloquer le démarrage : /api/health répond pendant ce temps (SOC-3.1)."""
+    try:
+        etat["con"] = donnees.charger()
+        etat["donnees_chargees"] = True
+        journal.info("Données chargées")
+    except Exception:  # on journalise, le service reste en ligne et l'indique dans /api/health
+        journal.exception("Échec du chargement des données")
+
+
+@asynccontextmanager
+async def demarrage(_app: FastAPI):
+    if not etat["donnees_chargees"]:
+        threading.Thread(target=_charger_en_fond, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="Dicte", version=VERSION, lifespan=demarrage)
 
 
 def mode_modele() -> str:

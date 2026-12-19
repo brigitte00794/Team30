@@ -24,7 +24,7 @@ def test_avec_cle_le_mode_est_modele(monkeypatch):
 def test_aucun_secret_dans_le_depot():
     # Propriété P2 : aucune valeur de clé dans les fichiers suivis par git.
     fichiers = subprocess.run(["git", "ls-files"], cwd=RACINE, capture_output=True, text=True).stdout.split()
-    motif = re.compile(r"MODEL_API_KEY\s*=\s*['\"]?[A-Za-z0-9_\-]{8,}|sk-[A-Za-z0-9]{20,}")
+    motif = re.compile(r"MODEL_API_KEY[ \t]*=[ \t]*['\"]?[A-Za-z0-9_\-]{8,}|sk-[A-Za-z0-9]{20,}")
     for nom in fichiers:
         if nom.startswith("data/"):
             continue
