@@ -146,3 +146,43 @@ def test_forme_des_candidats(base):
 @pytest.mark.parametrize("bon", BONS, ids=[b["id"] for b in BONS])
 def test_les_regles_lisent_la_machine_dite(bon):
     assert lire_par_regles(bon["texte"]).machine_mention == bon["attendu"]["machine_mention"]
+
+
+# --- Un nom contenu dans un autre, tous deux en entier dans le texte : le plus long l'emporte -------
+
+@pytest.mark.parametrize("texte, attendu", [
+    # Bons lyonnais réels (exemples de démo, spec 11) : « Maison Partage » et « gare » sont aussi des clients.
+    ("Maison Partage II 67. EQ-276791. glaçons creux / petits sur la machine à glaçons.", "411LY1954"),
+    ("L'Atelier Pierrot Gare 10. EQ-253159. Contrôle d'étanchéité : micro-fuite, resserré.", "411LY0640"),
+])
+def test_le_nom_le_plus_precis_l_emporte(base, texte, attendu):
+    _, index = base
+    candidats = chercher_client(index, None, texte, [], "Vénissieux")
+    choix = choisir(candidats)
+    assert choix is not None and choix.ref == attendu, candidats
+
+
+def test_le_comptoir_seul_reste_une_question(base):
+    # « Le Comptoir » dit seul : « Le Comptoir de Jeanne » n'est pas dans le texte, rien n'est écarté.
+    _, index = base
+    assert choisir(chercher_client(index, None, "Le Comptoir, la plonge fuit, 1 h.", [], "Vénissieux")) is None
+
+
+def test_nom_seulement_approchant_plafonne(base):
+    # « Pierrot Gare 4 » ressemble à « Pierrot Gare 10 » (0,93 en similarité partielle) mais n'est pas écrit
+    # dans le texte : plafonné à 0,84, sous le seuil de 0,85 ; il ne peut jamais être choisi seul.
+    _, index = base
+    candidats = chercher_client(index, None, "L'Atelier Pierrot Gare 10. Contrôle d'étanchéité.", [], "Vénissieux")
+    approchants = [c for c in candidats if c.ref != "411LY0640"]
+    assert approchants and all(c.score <= 0.84 for c in approchants)
+
+
+def test_identifiant_machine_dans_le_texte(base):
+    # Bons lyonnais : « Matériel » donne souvent l'identifiant du parc ; la mention lue est « la machine a glaçons ».
+    _, index = base
+    texte = "Maison Partage II 67. EQ-276791. glaçons creux / petits sur la machine a glaçons."
+    candidats = chercher_machine(index, "411LY1954", "la machine a glaçons", [], texte)
+    assert [(c.ref, c.score) for c in candidats] == [("EQ-276791", 1.0)]
+    # Un identifiant qui n'est pas dans le parc de ce client ne compte pas.
+    autre = chercher_machine(index, "411LY1954", "la machine a glaçons", [], "EQ-110282 chez un autre client")
+    assert all(c.ref != "EQ-110282" for c in autre)
