@@ -11,10 +11,11 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from . import donnees
-from .comprendre import (MAX_QUESTIONS, Bon, Lecture, Question, comprendre, construire_questions, questions_a_poser)
+from .comprendre import (MAX_QUESTIONS, Bon, CitationLue, Lecture, Question, comprendre, construire_questions,
+                         lire_reponse, questions_a_poser)
 from .config import reglages
 from .contrat_api import Decision
-from .retrouver import Index, Recherche, rechercher
+from .retrouver import Candidat, Index, Recherche, libelle_client, libelle_machine, rechercher
 
 journal = logging.getLogger("dicte.validation")
 
@@ -80,13 +81,30 @@ def traiter(bon: Bon, recherche: Recherche | None, jour: date, trop_de_questions
 
 # --- Registre en mémoire (une démo n'a pas besoin de persistance longue) ---------------------------
 
+class Introuvable(LookupError):
+    """Bon, décision, question, technicien ou visite inconnus → 404."""
+
+
+class Interdit(Exception):
+    """Action refusée par une règle (décision bloquée) → 409."""
+
+
 @dataclass
 class Dossier:
-    """Tout ce qu'on sait d'un bon : de quoi répondre aux questions et recalculer après une correction."""
-    bon: Bon
+    """Tout ce qu'on sait d'un bon : de quoi répondre aux questions et tout recalculer après une correction."""
+    id: str
+    technicien: object                 # donnees.Technicien
+    jour: date
+    texte: str
     lecture: Lecture
-    recherche: Recherche
-    questions: list[Question]          # toutes les questions utiles (seules les 2 premières sont posées)
+    visite: object | None = None       # donnees.Visite choisie par le technicien
+    client_impose: Candidat | None = None          # réponse du technicien ou correction du bureau
+    machine_imposee: Candidat | None = None
+    pieces_imposees: dict[int, Candidat] = field(default_factory=dict)
+    repondues: set[str] = field(default_factory=set)
+    bon: Bon | None = None
+    recherche: Recherche | None = None
+    questions: list[Question] = field(default_factory=list)   # toutes les questions utiles restantes
     decisions: list[str] = field(default_factory=list)
 
 
@@ -108,7 +126,12 @@ class Registre:
                 self.decisions.pop(ancienne, None)
             dossier.decisions = [d.id for d in decisions]
             self.decisions.update({d.id: d for d in decisions})
-            self.bons[dossier.bon.id] = dossier
+            self.bons[dossier.id] = dossier
+
+    def remplacer(self, decision: Decision) -> Decision:
+        with self._verrou:
+            self.decisions[decision.id] = decision
+        return decision
 
 
 registre = Registre()
@@ -153,27 +176,152 @@ def assembler_bon(bon_id: str, technicien, jour: date, texte: str, lecture: Lect
                citations=lecture.citations)
 
 
+def recalculer(con, index: Index, dossier: Dossier) -> dict:
+    """Retrouve, assemble le bon, prépare les questions et refait toutes les décisions du dossier."""
+    recherche = rechercher(con, index, dossier.lecture, dossier.texte, dossier.technicien, dossier.jour,
+                           dossier.visite, dossier.client_impose, dossier.machine_imposee, dossier.pieces_imposees)
+    bon = assembler_bon(dossier.id, dossier.technicien, dossier.jour, dossier.texte, dossier.lecture, recherche, index)
+    machine_du_parc = index.machine(recherche.machine.ref) if recherche.machine else None
+    machines = recherche.candidats_machines if recherche.client else []
+    toutes = construire_questions(recherche.candidats_clients, machines,
+                                  [(p.lue, p.candidats) for p in recherche.pieces], machine_du_parc, dossier.lecture)
+    toutes = [q for q in toutes if q.id not in dossier.repondues]     # on ne repose pas une question
+    decisions = traiter(bon, recherche, dossier.jour, trop_de_questions=len(toutes) > MAX_QUESTIONS)
+    dossier.bon, dossier.recherche, dossier.questions = bon, recherche, toutes
+    registre.enregistrer(dossier, decisions)
+    return {"bon": bon, "questions": questions_a_poser(toutes), "decisions": decisions}
+
+
 def traiter_bon(con, index: Index, technicien_cle: str, texte: str, planif_id: str | None = None) -> dict:
-    """POST /api/bons : comprendre, retrouver, questions, décisions. Lève LookupError si technicien ou visite inconnus."""
+    """POST /api/bons : comprendre, retrouver, questions, décisions."""
     technicien = donnees.technicien(con, technicien_cle)
     if technicien is None:
-        raise LookupError(f"Technicien inconnu : {technicien_cle}")
+        raise Introuvable(f"Technicien inconnu : {technicien_cle}")
     visite, jour = None, reglages().dicte_aujourdhui
     if planif_id:
         visite = donnees.visite(con, planif_id)
         if visite is None:
-            raise LookupError(f"Visite planifiée inconnue : {planif_id}")
+            raise Introuvable(f"Visite planifiée inconnue : {planif_id}")
         jour = donnees.date_prevue(con, planif_id)
+    dossier = Dossier(id=registre.nouvel_id(), technicien=technicien, jour=jour, texte=texte,
+                      lecture=comprendre(texte), visite=visite)
+    return recalculer(con, index, dossier)
 
-    lecture = comprendre(texte)
-    recherche = rechercher(con, index, lecture, texte, technicien, jour, visite)
-    bon = assembler_bon(registre.nouvel_id(), technicien, jour, texte, lecture, recherche, index)
 
-    machine_du_parc = index.machine(recherche.machine.ref) if recherche.machine else None
-    machines = recherche.candidats_machines if recherche.client else []
-    toutes = construire_questions(recherche.candidats_clients, machines,
-                                  [(p.lue, p.candidats) for p in recherche.pieces], machine_du_parc, lecture)
-    decisions = traiter(bon, recherche, jour, trop_de_questions=len(toutes) > MAX_QUESTIONS)
+def _ajouter_citation(lecture: Lecture, *citations: CitationLue) -> Lecture:
+    return lecture.model_copy(update={"citations": [*lecture.citations, *citations]})
 
-    registre.enregistrer(Dossier(bon, lecture, recherche, toutes), decisions)
-    return {"bon": bon, "questions": questions_a_poser(toutes), "decisions": decisions}
+
+def repondre(con, index: Index, bon_id: str, question_id: str, valeur: str) -> dict:
+    """POST /api/bons/{id}/reponses : la réponse du technicien complète le bon, puis tout est recalculé (CMP-2.3)."""
+    dossier = registre.bons.get(bon_id)
+    if dossier is None:
+        raise Introuvable(f"Bon inconnu : {bon_id}")
+    question = next((q for q in questions_a_poser(dossier.questions) if q.id == question_id), None)
+    if question is None:
+        raise Introuvable(f"Pas de question « {question_id} » en attente sur {bon_id}")
+    reponse = lire_reponse(question, valeur)            # ValueError si ce n'est pas un des choix → 422
+
+    if reponse.champ == "client":
+        dossier.client_impose = (Candidat(reponse.ref, libelle_client(index, reponse.ref), 1.0, 1.0)
+                                 if reponse.ref else None)
+        dossier.machine_imposee = None                   # la machine se cherche chez le nouveau client
+    elif reponse.champ == "machine" and reponse.ref:
+        dossier.machine_imposee = Candidat(reponse.ref, libelle_machine(index.machine(reponse.ref)), 1.0, 1.0)
+    elif reponse.champ.startswith("piece:") and reponse.ref:
+        dossier.pieces_imposees[int(reponse.champ.split(":")[1])] = Candidat(
+            reponse.ref, index.catalogue[reponse.ref].libelle, 1.0, 1.0)
+    if reponse.champ == "plaque":
+        dossier.lecture = dossier.lecture.model_copy(update={"charge_kg": reponse.charge_kg, "fluide": reponse.fluide})
+        lues = [CitationLue(champ=c, extrait=valeur) for c, v in
+                (("charge_kg", reponse.charge_kg), ("fluide", reponse.fluide)) if v is not None]
+        dossier.lecture = _ajouter_citation(dossier.lecture, *lues)
+    elif reponse.ref:
+        dossier.lecture = _ajouter_citation(dossier.lecture, reponse.citation)
+    dossier.repondues.add(question_id)
+    return recalculer(con, index, dossier)
+
+
+# --- La file et les actions du bureau (VAL-2) -------------------------------------------------------
+
+def file(statut: str | None = None, type_: str | None = None) -> list[dict]:
+    """GET /api/file : décisions filtrées, montant décroissant (sans montant à la fin), avec le bon résumé."""
+    choisies = [d for d in registre.decisions.values()
+                if (not statut or d.statut == statut) and (not type_ or d.type == type_)]
+    choisies.sort(key=lambda d: (d.montant_cents is None, -(d.montant_cents or 0), d.id))
+    sortie = []
+    for d in choisies:
+        bon = registre.bons[d.bon_id].bon
+        resume = {"id": bon.id, "date": bon.date, "technicien": bon.technicien, "agence": bon.agence,
+                  "client_nom": bon.client.nom, "machine_libelle": bon.machine.libelle, "texte": bon.texte}
+        sortie.append({**d.model_dump(), "bon": resume})
+    return sortie
+
+
+CHAMPS_CORRIGEABLES = {"client", "machine", "pieces", "duree_sur_site_min"}
+
+
+def _corriger(con, index: Index, dossier: Dossier, champs: dict) -> None:
+    """Applique les corrections du bureau (client, machine, pièces, durée) ; ValueError si l'une est invalide."""
+    if not champs or set(champs) - CHAMPS_CORRIGEABLES:
+        raise ValueError(f"Champs corrigeables : {', '.join(sorted(CHAMPS_CORRIGEABLES))}")
+    client_ref = dossier.client_impose.ref if dossier.client_impose else (
+        dossier.bon.client.ref if dossier.bon else None)
+    if "client" in champs:
+        client_ref = champs["client"]
+        if client_ref not in index.clients:
+            raise ValueError(f"Client inconnu : {client_ref}")
+        dossier.client_impose = Candidat(client_ref, libelle_client(index, client_ref), 1.0, 1.0)
+        dossier.machine_imposee = None
+    if "machine" in champs:
+        machine = index.machine(champs["machine"])
+        if machine is None:
+            raise ValueError(f"Machine inconnue : {champs['machine']}")
+        if client_ref and machine.client_ref != client_ref:
+            raise ValueError(f"La machine {machine.equipement_id} appartient à {machine.client_ref}, pas à {client_ref}")
+        if not client_ref:
+            dossier.client_impose = Candidat(machine.client_ref, libelle_client(index, machine.client_ref), 1.0, 1.0)
+        dossier.machine_imposee = Candidat(machine.equipement_id, libelle_machine(machine), 1.0, 1.0)
+    for correction in champs.get("pieces", []):
+        i, ref = correction.get("index"), correction.get("ref")
+        if not isinstance(i, int) or not 0 <= i < len(dossier.lecture.pieces) or ref not in index.catalogue:
+            raise ValueError(f"Correction de pièce invalide : {correction}")
+        dossier.pieces_imposees[i] = Candidat(ref, index.catalogue[ref].libelle, 1.0, 1.0)
+    if "duree_sur_site_min" in champs:
+        duree = champs["duree_sur_site_min"]
+        if not isinstance(duree, int) or not 0 <= duree <= 24 * 60:
+            raise ValueError("La durée sur place se donne en minutes, entre 0 et 1 440")
+        autres = [c for c in dossier.lecture.citations if c.champ != "duree_sur_site_min"]
+        dossier.lecture = dossier.lecture.model_copy(update={
+            "duree_sur_site_min": duree,
+            "citations": [*autres, CitationLue(champ="duree_sur_site_min", extrait="corrigé au bureau")]})
+
+
+def agir(con, index: Index, decision_id: str, action: str, champs: dict | None = None,
+         motif: str | None = None) -> Decision:
+    """POST /api/decisions/{id} : approuver, refuser (motif obligatoire) ou corriger (puis tout recalculer)."""
+    decision = registre.decisions.get(decision_id)
+    if decision is None:
+        raise Introuvable(f"Décision inconnue : {decision_id}")
+    if action == "approuver":
+        # Une décision bloquée ne s'approuve pas (VAL-1.3) : seule une correction qui lève le blocage la recalcule.
+        if decision.issue == "bloque":
+            raise Interdit(f"Décision bloquée : {decision.motif}")
+        return registre.remplacer(decision.model_copy(update={"statut": "approuvee"}))
+    if action == "refuser":
+        if not motif or not motif.strip():
+            raise ValueError("Un refus doit dire pourquoi (motif)")
+        return registre.remplacer(decision.model_copy(
+            update={"statut": "refusee", "motif": f"{decision.motif} — Refusée : {motif.strip()}"}))
+    if action == "corriger":
+        dossier = registre.bons[decision.bon_id]
+        _corriger(con, index, dossier, champs or {})
+        nouvelles = recalculer(con, index, dossier)["decisions"]
+        meme_type = next((d for d in nouvelles if d.type == decision.type), None)
+        if meme_type is None:
+            return decision.model_copy(update={"statut": "corrigee",
+                                               "motif": f"{decision.motif} — Ne s'applique plus après correction."})
+        if meme_type.issue == "bloque":
+            return meme_type
+        return registre.remplacer(meme_type.model_copy(update={"statut": "corrigee"}))
+    raise ValueError("Action inconnue : approuver, refuser ou corriger")

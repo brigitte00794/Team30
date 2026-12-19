@@ -55,6 +55,7 @@ def test_durees_a_l_oral(texte, minutes):
 
 @pytest.mark.parametrize("texte, resultat", [
     ("il me manquait le joint", "piece_a_commander"), ("faut faire un devis de remplacement", "devis_a_faire"),
+    ("c est reparti", "resolu"), ("c’est reparti", "resolu"),
     ("non résolu, je repasse", "non_resolu"), ("ça marche", "resolu"), ("c'est reparti", "resolu"), ("bla", None),
 ])
 def test_resultat(texte, resultat):

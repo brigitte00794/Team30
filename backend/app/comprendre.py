@@ -142,7 +142,7 @@ RESULTATS = [
     ("devis_a_faire", r"devis"),
     ("non_resolu", r"pas trouv[ée] la cause|pas trouv[ée]|non r[ée]solu|pas r[ée]solu|diag incomplet"
                    r"|toujours en panne|ne marche toujours pas|rien fait"),
-    ("resolu", r"[çc]a marche|c'est reparti|tout est (?:ok|bon)|(?<!ne )fonctionne(?! plus)|r[ée]solu|\bok\b"),
+    ("resolu", r"[çc]a marche|c['’ ]?est reparti|tout est (?:ok|bon)|(?<!ne )fonctionne(?! plus)|r[ée]solu|\bok\b"),
 ]
 MANQUE = r"manquai|[àa] commander|\bcder\b|pas dans le v[ée]hicule|pas dans le camion|pas en stock|j'en avais pas"
 POSE = r"chang[ée]|remplac|pos[ée]|\bmis\b|install|remis"

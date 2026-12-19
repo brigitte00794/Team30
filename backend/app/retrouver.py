@@ -326,21 +326,42 @@ class Recherche:
     visite: donnees.Visite | None      # visite planifiée choisie par le technicien, s'il y en a une
 
 
-def rechercher(con, index: Index, lecture: Lecture, texte: str, technicien, jour: date, visite=None) -> Recherche:
-    """Client, machine, pièces et contrat d'un bon (RES-1, RES-2) : la visite planifiée d'abord, sinon la recherche."""
+def rechercher(con, index: Index, lecture: Lecture, texte: str, technicien, jour: date, visite=None,
+               client_impose: Candidat | None = None, machine_imposee: Candidat | None = None,
+               pieces_imposees: dict[int, Candidat] | None = None) -> Recherche:
+    """Client, machine, pièces et contrat d'un bon (RES-1, RES-2).
+
+    Priorité : ce qu'un humain a imposé (réponse du technicien, correction du bureau), puis la visite
+    planifiée (confiance 1,0), puis la recherche (planning du jour, agence, tous).
+    """
     visites = donnees.visites(con, technicien.matricule, jour)
-    if visite:                                                    # RES-1.1 : confiance 1,0
-        client, machine = depuis_planif(index, visite)
-        clients, machines = [client], [machine]
-    else:                                                         # RES-1.2 : planning, agence, tous
+    client_visite, machine_visite = depuis_planif(index, visite) if visite else (None, None)
+
+    if client_impose:
+        client, clients = client_impose, [client_impose]
+    elif visite:
+        client, clients = client_visite, [client_visite]
+    else:
         clients = chercher_client(index, lecture.client_mention, texte, visites, technicien.agence)
         client = choisir(clients)
-        machines = chercher_machine(index, client.ref, lecture.machine_mention, visites) if client else []
+
+    if machine_imposee:
+        machine, machines = machine_imposee, [machine_imposee]
+    elif visite and client and client.ref == visite.client_ref:
+        machine, machines = machine_visite, [machine_visite]
+    elif client:
+        machines = chercher_machine(index, client.ref, lecture.machine_mention, visites)
         machine = choisir(machines)
+    else:
+        machine, machines = None, []
+
     machine_du_parc = index.machine(machine.ref) if machine else None
     pieces = []
-    for piece in lecture.pieces:
-        candidats = chercher_piece(index, piece, machine_du_parc, visites)
-        pieces.append(PieceRecherchee(piece, candidats, choisir(candidats)))
+    for i, piece in enumerate(lecture.pieces):
+        if pieces_imposees and i in pieces_imposees:
+            pieces.append(PieceRecherchee(piece, [pieces_imposees[i]], pieces_imposees[i]))
+        else:
+            candidats = chercher_piece(index, piece, machine_du_parc, visites)
+            pieces.append(PieceRecherchee(piece, candidats, choisir(candidats)))
     contrat = donnees.contrat_actif(con, client.ref if client else None, machine.ref if machine else None, jour)
     return Recherche(client, machine, pieces, contrat, clients, machines, lecture, visite)

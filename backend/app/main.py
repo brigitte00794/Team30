@@ -5,7 +5,7 @@ Toute URL hors /api renvoie index.html pour que le routeur du front gère la pag
 """
 import logging
 import threading
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
@@ -63,6 +63,19 @@ def health() -> dict:
     }
 
 
+@contextmanager
+def erreurs_http():
+    """Traduit les erreurs métier en codes HTTP : inconnu → 404, interdit → 409, saisie invalide → 422."""
+    try:
+        yield
+    except validation.Introuvable as erreur:
+        raise HTTPException(status_code=404, detail=str(erreur))
+    except validation.Interdit as erreur:
+        raise HTTPException(status_code=409, detail=str(erreur))
+    except ValueError as erreur:
+        raise HTTPException(status_code=422, detail=str(erreur))
+
+
 def base():
     """Curseur DuckDB propre à la requête (une requête = un fil). 503 tant que les données chargent."""
     if not etat["donnees_chargees"]:
@@ -100,10 +113,42 @@ def creer_bon(demande: DemandeBon) -> dict:
     if not demande.texte.strip():
         raise HTTPException(status_code=422, detail="Le texte du bon est vide")
     con = base()
-    try:
+    with erreurs_http():
         return validation.traiter_bon(con, etat["index"], demande.technicien, demande.texte, demande.planif_id)
-    except LookupError as erreur:
-        raise HTTPException(status_code=404, detail=str(erreur))
+
+
+class Reponse(BaseModel):
+    question_id: str
+    valeur: str
+
+
+@app.post("/api/bons/{bon_id}/reponses")
+def repondre(bon_id: str, reponse: Reponse) -> dict:
+    """Le technicien répond à une question : le bon est complété et les décisions recalculées (CMP-2.3)."""
+    con = base()
+    with erreurs_http():
+        return validation.repondre(con, etat["index"], bon_id, reponse.question_id, reponse.valeur)
+
+
+@app.get("/api/file")
+def file(statut: str | None = None, type: str | None = None) -> list[dict]:
+    """File du bureau : décisions filtrées par statut et type, montant décroissant (VAL-2.1)."""
+    base()
+    return validation.file(statut or None, type or None)
+
+
+class Action(BaseModel):
+    action: str                     # approuver, refuser ou corriger
+    champs: dict | None = None      # corriger : {client, machine, pieces: [{index, ref}], duree_sur_site_min}
+    motif: str | None = None        # refuser : obligatoire
+
+
+@app.post("/api/decisions/{decision_id}")
+def agir(decision_id: str, action: Action):
+    """Approuver, refuser (motif) ou corriger une décision ; une décision bloquée ne s'approuve pas (409)."""
+    con = base()
+    with erreurs_http():
+        return validation.agir(con, etat["index"], decision_id, action.action, action.champs, action.motif)
 
 
 # Page affichée tant que le front n'est pas construit : elle dit la vérité, sans faux résultat.

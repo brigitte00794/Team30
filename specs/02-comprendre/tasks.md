@@ -11,6 +11,6 @@
   - Test : propriété P3
   - _Exigences : CMP-1.4_
   - 20 min · S · P1
-- [ ] 2.1 Questions de relance (choix cliquables, lecture de plaque), 2 au plus, `POST /api/bons/{id}/reponses`
+- [x] 2.1 Questions de relance (choix cliquables, lecture de plaque), 2 au plus, `POST /api/bons/{id}/reponses`
   - _Exigences : CMP-2.1, CMP-2.2, CMP-2.3, CMP-2.4_
   - 25 min · S · P1
