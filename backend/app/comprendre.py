@@ -326,10 +326,21 @@ def comprendre(texte: str) -> Lecture:
     """Lit le bon avec le modèle, ou avec les règles si le modèle est indisponible ; vérifie les citations."""
     lecture = llm.appeler(SYSTEME, texte, Lecture)
     if lecture is None:
-        lecture = lire_par_regles(texte)
-    else:
-        lecture = completer_pieces(lecture.model_copy(update={"source": "modele"}), texte)
-    return verifier_citations(lecture, texte)
+        return verifier_citations(lire_par_regles(texte), texte)
+    lecture = completer_pieces(lecture.model_copy(update={"source": "modele"}), texte)
+    return completer_duree(verifier_citations(lecture, texte), texte)
+
+
+def completer_duree(lecture: Lecture, texte: str) -> Lecture:
+    """Filet sous le modèle : s'il n'a pas rendu le temps sur place (ou sans citation mot à mot, donc vidé),
+    on reprend celui des règles, avec son extrait exact. Sans durée, la main-d'œuvre tombe au minimum d'une heure
+    (vu en ligne le 19/12 : « une heure vingt » perdu, facture à 289,48 € au lieu de 332,48 €)."""
+    if lecture.duree_sur_site_min is not None or (trouvee := _duree(texte)) is None:
+        return lecture
+    minutes, extrait = trouvee
+    return lecture.model_copy(update={
+        "duree_sur_site_min": minutes,
+        "citations": lecture.citations + [CitationLue(champ="duree_sur_site_min", extrait=extrait)]})
 
 
 
