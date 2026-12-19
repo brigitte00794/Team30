@@ -7,7 +7,7 @@
   - Test : propriétés P1 et P2 sur `tests/bons_exemples.json` (10 bons, dont 5 tirés des « Observations » lyonnaises)
   - _Exigences : CMP-1.1, CMP-1.2, CMP-1.3_
   - 30 min · S · P1
-- [ ] 1.3 Analyseur de secours par règles
+- [x] 1.3 Analyseur de secours par règles
   - Test : propriété P3
   - _Exigences : CMP-1.4_
   - 20 min · S · P1

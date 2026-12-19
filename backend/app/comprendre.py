@@ -105,9 +105,164 @@ def verifier_citations(lecture: Lecture, texte: str) -> Lecture:
     return lecture.model_copy(update={**champs, "pieces": pieces, "citations": citations})
 
 
+# --- Analyseur de secours par règles (sans modèle) ------------------------------------------------
+# Il lit moins finement que le modèle (pas de nom de client ni de machine), mais il ne tombe jamais en panne.
+# Chaque valeur trouvée garde son extrait exact comme citation.
+
+REF_PIECE = re.compile(r"\b[A-Z]{3,6}-[A-Z]{3}-\d{3}\b")      # ex. COMP-KAL-114 (références du catalogue)
+
+# Mots du technicien → famille du catalogue (préfixe des références). Réutilisé par la spec 03.
+FAMILLES = [
+    (r"compress(?:eur|o)s?", "COMP"),
+    (r"pompes?", "POMPE"),
+    (r"[ée]lectrovannes?", "ELECV"),
+    (r"moteur d'extraction", "MOTEX"),
+    (r"ventil(?:ateur|o)s?", "VCOND|VEVAP|MOTEX"),
+    (r"r[ée]gulateur|carte de commande|carte [ée]lectronique", "REGUL"),
+    (r"joints?", "JOINT"),
+    (r"condensateurs?", "CONDO"),
+    (r"sondes?", "SONDE"),
+    (r"thermostats?", "THERM"),
+    (r"r[ée]sistances?", "RESIS|GENVA"),
+    (r"d[ée]tendeurs?", "DETEN"),
+    (r"recharge|fluide", "FLUID"),
+    (r"filtres?", "FILTR"),
+    (r"contacteurs?|relais", "CONTA"),
+    (r"charni[èe]res?|ferme-porte", "CHARN"),
+    (r"bras de (?:lavage|rin[çc]age)", "BRAS"),
+    (r"g[ée]n[ée]rateur de vapeur", "GENVA"),
+    (r"surchauffeur|chaudi[èe]re", "SURCH"),
+]
+
+# Résultat, du plus fort au plus faible : une pièce qui manque l'emporte sur « ça marche ».
+RESULTATS = [
+    ("piece_a_commander", r"il me manquait[^,.;]*|manquait|[àa] commander|\bcder\b|pas dans le v[ée]hicule"
+                          r"|pas dans le camion|pas en stock|j'en avais pas"),
+    ("devis_a_faire", r"devis"),
+    ("non_resolu", r"pas trouv[ée] la cause|pas trouv[ée]|non r[ée]solu|pas r[ée]solu|diag incomplet"
+                   r"|toujours en panne|ne marche toujours pas|rien fait"),
+    ("resolu", r"[çc]a marche|c'est reparti|tout est (?:ok|bon)|(?<!ne )fonctionne(?! plus)|r[ée]solu|\bok\b"),
+]
+MANQUE = r"manquai|[àa] commander|\bcder\b|pas dans le v[ée]hicule|pas dans le camion|pas en stock|j'en avais pas"
+POSE = r"chang[ée]|remplac|pos[ée]|\bmis\b|install|remis"
+RETOUR = r"repasser|je repasse|revisite|revenir|retour [àa] planifier"
+CLIENT_ABSENT = r"client absent|personne sur place|porte close"
+TYPES_VISITE = [("controle_etancheite", r"contr[ôo]le d['’][ée]tanch[ée]it[ée]"),
+                ("preventive", r"visite pr[ée]ventive|entretien annuel")]
+FLUIDES = {"404A": "R404A", "134A": "R134a", "452A": "R452A", "449A": "R449A", "290": "R290", "744": "R744",
+           "22": "R22", "410A": "R410A", "407C": "R407C", "507A": "R507A"}
+
+# Durées dites à l'oral.
+MOTS_HEURES = {"une": 1, "un": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5}
+MOTS_MINUTES = {"cinq": 5, "dix": 10, "quinze": 15, "vingt": 20, "vingt-cinq": 25, "trente": 30, "trente-cinq": 35,
+                "quarante": 40, "quarante-cinq": 45, "cinquante": 50, "cinquante-cinq": 55}
+_MINUTES_MOTS = "|".join(sorted(MOTS_MINUTES, key=len, reverse=True))   # « vingt-cinq » avant « vingt »
+
+
+def _minutes_en_mots(suite: str | None) -> int:
+    if not suite:
+        return 0
+    suite = suite.lower()
+    return 30 if suite == "et demie" else 15 if suite == "et quart" else MOTS_MINUTES[suite]
+
+
+DUREES = [
+    (re.compile(r"trois quarts d['’]heure", re.I), lambda m: 45),
+    (re.compile(r"un quart d['’]heure", re.I), lambda m: 15),
+    (re.compile(r"une demi-heure", re.I), lambda m: 30),
+    # « 1 h 20 », « 1h20 », « 0h34 », « 2h », « 1 heure » (pas « à 14h » : une heure d'arrivée)
+    (re.compile(r"(?<!à )(?<!vers )\b(\d{1,2})\s*h(?:eures?)?(?:\s*(\d{1,2})\b)?", re.I),
+     lambda m: int(m.group(1)) * 60 + int(m.group(2) or 0)),
+    (re.compile(rf"\b(une?|deux|trois|quatre|cinq) heures?(?:\s+(et demie|et quart|{_MINUTES_MOTS})\b)?", re.I),
+     lambda m: MOTS_HEURES[m.group(1).lower()] * 60 + _minutes_en_mots(m.group(2))),
+    (re.compile(r"\b(\d{1,3})\s*min(?:utes?)?\b", re.I), lambda m: int(m.group(1))),
+    (re.compile(rf"\b({_MINUTES_MOTS}) minutes?\b", re.I), lambda m: MOTS_MINUTES[m.group(1).lower()]),
+]
+
+
+def _duree(texte: str) -> tuple[int, str] | None:
+    """Première durée du texte, sauf celle d'un essai (« T° ok après 40 min »)."""
+    candidats = []
+    for motif, minutes in DUREES:
+        for m in motif.finditer(texte):
+            avant = texte[max(0, m.start() - 12):m.start()].lower()
+            if "après" not in avant and "au bout de" not in avant:
+                candidats.append((m.start(), -len(m.group(0)), minutes(m), m.group(0)))
+    if not candidats:
+        return None
+    _, _, minutes, extrait = min(candidats)      # la plus tôt dans le texte, la plus longue à égalité
+    return minutes, extrait
+
+
+def _chercher(motif: str, texte: str) -> re.Match | None:
+    return re.search(motif, texte, re.I)
+
+
+def _propositions(texte: str) -> list[tuple[int, int]]:
+    """Découpe en propositions (phrases, et « mais ») pour savoir quelle pièce manquait."""
+    bornes, debut = [], 0
+    for m in re.finditer(r"[.;!?](?!\d)|\bmais\b", texte, re.I):
+        bornes.append((debut, m.start()))
+        debut = m.end()
+    return bornes + [(debut, len(texte))]
+
+
+def _pieces(texte: str, resultat: str | None) -> list[PieceLue]:
+    trouvees = []                                   # (position, mention, famille)
+    for m in REF_PIECE.finditer(texte):
+        trouvees.append((m.start(), m.group(0), m.group(0).split("-")[0]))
+    familles_vues = {f for _, _, f in trouvees}
+    zones_refs = [(m.start(), m.end()) for m in REF_PIECE.finditer(texte)]
+    for motif, famille in FAMILLES:
+        for m in re.finditer(rf"\b(?:{motif})\b", texte, re.I):
+            dans_une_ref = any(a <= m.start() < b for a, b in zones_refs)
+            deja_vue = any(f in familles_vues for f in famille.split("|"))
+            if not dans_une_ref and not deja_vue:
+                trouvees.append((m.start(), m.group(0), famille))
+                familles_vues.add(famille)
+            break                                   # un seul mot par famille suffit
+    pieces = []
+    for position, mention, _famille in sorted(trouvees):
+        debut, fin = next((a, b) for a, b in _propositions(texte) if a <= position <= b)
+        proposition = texte[debut:fin]
+        manquante = bool(_chercher(MANQUE, proposition)) or (
+            resultat == "piece_a_commander" and not _chercher(POSE, proposition))
+        pieces.append(PieceLue(mention=mention, quantite=1, manquante=manquante))
+    return pieces
+
+
 def lire_par_regles(texte: str) -> Lecture:
-    """Analyseur de secours sans modèle (expressions régulières et mots-clés) : écrit en tâche 1.3."""
-    return Lecture(source="regles")
+    """Analyseur de secours (expressions régulières et mots-clés), utilisé quand le modèle est indisponible."""
+    champs, citations = {}, []
+
+    def retenir(champ: str, valeur, extrait: str) -> None:
+        champs[champ] = valeur
+        citations.append(CitationLue(champ=champ, extrait=extrait))
+
+    if (duree := _duree(texte)) is not None:
+        retenir("duree_sur_site_min", *duree)
+    for resultat, motif in RESULTATS:
+        if m := _chercher(motif, texte):
+            retenir("resultat", resultat, m.group(0))
+            break
+    if m := _chercher(RETOUR, texte):
+        retenir("retour_prevu", True, m.group(0))
+    if m := _chercher(CLIENT_ABSENT, texte):
+        retenir("client_absent", True, m.group(0))
+    for type_visite, motif in TYPES_VISITE:
+        if m := _chercher(motif, texte):
+            retenir("type_visite", type_visite, m.group(0))
+            break
+    # Charge et fluide : seulement dans la phrase où le technicien lit la plaque.
+    for debut, fin in _propositions(texte):
+        phrase = texte[debut:fin]
+        if "plaque" not in phrase.lower():
+            continue
+        if m := re.search(r"(\d+(?:[.,]\d+)?)\s*kg", phrase, re.I):
+            retenir("charge_kg", Decimal(m.group(1).replace(",", ".")), m.group(0))
+        if m := re.search(r"\bR[- ]?(404A|134a|452A|449A|290|744|22|410A|407C|507A)\b", phrase, re.I):
+            retenir("fluide", FLUIDES[m.group(1).upper()], m.group(0))
+    return Lecture(**champs, pieces=_pieces(texte, champs.get("resultat")), citations=citations, source="regles")
 
 
 def comprendre(texte: str) -> Lecture:
