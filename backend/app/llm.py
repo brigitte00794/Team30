@@ -23,6 +23,9 @@ PAUSE_APRES_PANNE_S = 60          # après une panne ou un 429, on laisse l'API 
 # Meta rend parfois un 404 « modèle introuvable » passager : on réessaie 4 fois (3,25 s d'attente au plus)
 # avant de conclure à une panne, comme le font d'autres équipes du hackathon.
 ATTENTES_APRES_404_S = (0.15, 0.4, 0.9, 1.8)
+# Un 404 qui résiste à ces essais ne se règle pas en une minute (accès refusé par Meta) : pause de 30 min,
+# pour que les bons restent rapides et que /api/health affiche « regles ».
+PAUSE_APRES_404_S = 30 * 60
 CONSIGNE_JSON = "\nRéponds uniquement avec l'objet JSON, sans aucun texte autour."
 
 # Consommation du jour (en mémoire). Le budget suit la vraie date du serveur : c'est de l'exploitation,
@@ -76,7 +79,8 @@ def _extraire_json(contenu: str) -> str:
 
 def _signaler_panne(erreur: Exception) -> None:
     global _panne_jusqua
-    _panne_jusqua = time.monotonic() + PAUSE_APRES_PANNE_S
+    pause = PAUSE_APRES_404_S if isinstance(erreur, openai.NotFoundError) else PAUSE_APRES_PANNE_S
+    _panne_jusqua = time.monotonic() + pause
     # Pour diagnostiquer en ligne : code HTTP, adresse appelée et début du message d'erreur.
     # La clé n'est jamais journalisée, même si le serveur la recopie dans son message.
     code = getattr(erreur, "status_code", "-")
@@ -87,7 +91,7 @@ def _signaler_panne(erreur: Exception) -> None:
     if cle:
         message = message.replace(cle, "***")
     journal.warning("Modèle indisponible (%s, HTTP %s, %s : %s) : analyse par règles pendant %d s",
-                    type(erreur).__name__, code, adresse, message, PAUSE_APRES_PANNE_S)
+                    type(erreur).__name__, code, adresse, message, pause)
     if isinstance(erreur, openai.NotFoundError):
         # Modèle introuvable : on note ce que la clé peut utiliser, et une empreinte courte de la clé
         # (8 caractères de son SHA-256, impossible à inverser) pour vérifier que c'est la bonne clé.

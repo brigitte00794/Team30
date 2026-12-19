@@ -202,3 +202,15 @@ def test_les_appels_au_modele_apparaissent_dans_le_journal_en_ligne():
     # (et les nouveaux essais après un 404) n'apparaîtraient pas dans les journaux de Railway.
     from backend.app import main  # noqa: F401  (main règle le journal au démarrage)
     assert logging.getLogger("dicte.llm").getEffectiveLevel() <= logging.INFO
+
+def test_404_persistant_pause_longue(avec_cle, monkeypatch):
+    # Un 404 qui résiste aux nouveaux essais ne se règle pas en une minute : on laisse le modèle de côté
+    # 30 minutes, pour que les bons restent rapides et que /api/health affiche « regles ».
+    sans_attente(monkeypatch)
+    brancher(monkeypatch, FauxClient(*[introuvable() for _ in range(5)]))
+    assert llm.appeler("s", "t", Lecture) is None
+    maintenant = llm.time.monotonic()
+    monkeypatch.setattr(llm.time, "monotonic", lambda: maintenant + 29 * 60)
+    assert llm.mode() == "regles"
+    monkeypatch.setattr(llm.time, "monotonic", lambda: maintenant + 31 * 60)
+    assert llm.mode() == "modele"
