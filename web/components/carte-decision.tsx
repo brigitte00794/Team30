@@ -4,6 +4,7 @@ import { Check, ChevronDown, Copy, FileSignature, FileText, MessageSquare, Packa
 import { useState } from "react";
 import { montant } from "@/lib/format";
 import { clausesEnPlus } from "@/lib/preuves";
+import { lienWhatsapp } from "@/lib/whatsapp";
 import type { Clause, Decision, Ligne, TypeDecision } from "@/lib/types";
 import { Issue } from "./issue";
 
@@ -42,7 +43,7 @@ export function CarteDecision({ decision: d }: { decision: Decision }) {
         </div>
       </div>
 
-      {d.brouillon && <Brouillon texte={d.brouillon} replie />}
+      {d.brouillon && <Brouillon texte={d.brouillon} replie whatsapp={d.type === "message_client"} />}
 
       {detaillee && (
         <details className="group border-t border-trait">
@@ -93,7 +94,7 @@ export function CitationClause({ clause }: { clause: Clause }) {
 }
 
 /** Réclamation, devis ou message : toujours un brouillon que l'humain copie et envoie lui-même. */
-export function Brouillon({ texte, replie = false }: { texte: string; replie?: boolean }) {
+export function Brouillon({ texte, replie = false, whatsapp = false }: { texte: string; replie?: boolean; whatsapp?: boolean }) {
   const [etat, setEtat] = useState<"" | "copie" | "refuse">("");
   async function copier() {
     try {
@@ -119,6 +120,17 @@ export function Brouillon({ texte, replie = false }: { texte: string; replie?: b
           {etat === "copie" ? "Copié" : etat === "refuse" ? "Copie impossible" : "Copier"}
         </button>
       </div>
+      {whatsapp && (
+        <a
+          href={lienWhatsapp(texte)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-2 inline-flex min-h-12 items-center gap-1.5 rounded-full bg-encre px-4 text-[15px] font-semibold text-white"
+        >
+          <MessageSquare className="size-4" aria-hidden />
+          Ouvrir dans WhatsApp
+        </a>
+      )}
       <p className={`mt-1 whitespace-pre-line text-[15px] leading-snug text-gris ${replie ? "line-clamp-3" : ""}`}>{texte}</p>
     </div>
   );

@@ -50,7 +50,7 @@ const MOTS: Record<string, string> = {
   "Le client était absent": "The customer was not there", "1 heure": "1 hour", "2 heures": "2 hours", "Oui, c'est réparé": "Yes, it is fixed", "Il manque une pièce": "A part is missing", "Non, toujours en panne": "No, still broken", "Il faut un devis": "A quote is needed",
   // Décisions
   Fait: "Done", "À valider": "To approve", Bloqué: "Blocked", "Pourquoi ?": "Why?", Offert: "Free", HT: "excl. VAT", Brouillon: "Draft", "· non envoyé": "· not sent",
-  Copier: "Copy", Copié: "Copied", "Copie impossible": "Cannot copy", Facture: "Invoice", "Contrôle de fuite": "Leak check", "Contrôle d'étanchéité à proposer": "Leak check to offer", "Message au client": "Message to the customer",
+  Copier: "Copy", Copié: "Copied", "Copie impossible": "Cannot copy", "Ouvrir dans WhatsApp": "Open in WhatsApp", Facture: "Invoice", "Contrôle de fuite": "Leak check", "Contrôle d'étanchéité à proposer": "Leak check to offer", "Message au client": "Message to the customer",
   Déplacement: "Travel", "Main-d'œuvre": "Labour",
   // Bureau
   Tout: "All", Factures: "Invoices", Garanties: "Warranties", Pièces: "Parts", Fluides: "Refrigerants", Contrats: "Contracts", Devis: "Quotes", Messages: "Messages",

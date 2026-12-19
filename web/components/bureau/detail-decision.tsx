@@ -117,7 +117,7 @@ export function DetailDecision({
 
       {d.brouillon && (
         <section className="overflow-hidden rounded-carte border border-trait bg-carte [&>div]:border-t-0">
-          <Brouillon texte={d.brouillon} />
+          <Brouillon texte={d.brouillon} whatsapp={d.type === "message_client"} />
         </section>
       )}
 
