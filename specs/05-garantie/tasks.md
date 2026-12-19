@@ -1,6 +1,6 @@
 # Tâches — 05 Garantie
 
-- [ ] 1.1 Tables durées, consommables, canaux ; éligibilité ; montant ; doublon de réclamation
+- [x] 1.1 Tables durées, consommables, canaux ; éligibilité ; montant ; doublon de réclamation
   - Test : propriétés P1, P2, P3
   - _Exigences : GAR-1.1, GAR-1.2, GAR-1.3, GAR-1.4_
   - 25 min · S · P1
