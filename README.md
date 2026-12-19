@@ -7,7 +7,7 @@
 | **Team Name** | Team 30 |
 | **Builders (2)** | Brigitte, product and frontend ([@brigitte00794](https://github.com/brigitte00794)) · Stéphane, backend and rules ([@Steph125](https://github.com/Steph125)) |
 | **Live App URL** | **[team30-alpha.vercel.app](https://team30-alpha.vercel.app)** |
-| **Demo Link** | **[Interactive walkthrough in the live app](https://team30-alpha.vercel.app/tech)**, steps in section 3 |
+| **Demo Link** | **[Watch the demo video (1 min 46)](https://team30-alpha.vercel.app/demo.mp4)** · or [try it yourself in 60 seconds](#3-test-it-in-60-seconds) |
 | **AI Orchestration Chart** | [Section 5](#5-how-we-built-it-with-ai) · [PNG](./assets/ai-orchestration.png) |
 
 > **Judge access:** no login, no setup. Tap **EN** at the top right for English. What the technician says stays in French, because it is the evidence.
@@ -27,6 +27,8 @@
 | **155 parts** replaced under warranty with no claim on file: about **€37k**. | `pieces_utilisees.csv`, `garanties_constructeur.csv`, warranty memo |
 | **34 %** of repairs need a return visit, in Lyon and in Paris alike. | Interventions, both branches |
 
+**The warranty everyone forgot.** On 8 October, a Paris technician replaced the compressor of a one-year-old Glacéo cabinet at Maison Événements Gare 58 (job `INT-IDF-2026-18888`). The part is under a 24-month warranty. No claim was ever filed, although Paris already has a field app. Brévane can still recover **€567.30**, until 7 December. Our code finds **16 such parts, worth €4,040.64**, still claimable on the 1 December data.
+
 **The trap we nearly fell into.** A quick join says that 26 to 30 % of Lyon jobs were never invoiced. That is wrong: 1,721 Lyon invoices carry no job number. We matched 1,652 of them by exact amount before counting anything.
 
 **Why another dashboard would fail.** Brévane's management does not want one more tool that nobody opens. So Dicte asks the technician for one thing he already does: say what happened.
@@ -38,8 +40,9 @@
 1. **Speak.** The technician dictates on his phone, in everyday French. He can also type.
 2. **Complete.** If something is missing, Dicte asks one question at a time: which customer, what work, how long, is it fixed. A simple "bonjour" never creates an invoice.
 3. **Check.** "Here is what I understood": he reads it, or listens to it, then says yes or corrects it.
-4. **Decide.** Code, not AI, prepares each decision, and every invoice line quotes the clause behind it.
-5. **Approve.** Clear cases are done. Doubtful ones wait in the back office, which approves, corrects or refuses in one click.
+4. **Find.** Dicte spots money the technician did not mention, such as a part still under warranty, seconds after he speaks.
+5. **Decide.** Code, not AI, prepares each decision, and every invoice line quotes the clause behind it.
+6. **Approve.** Clear cases are done. Doubtful ones wait in the back office, which approves, corrects or refuses in one click.
 
 | Decision | What Dicte prepares |
 |---|---|
@@ -56,11 +59,12 @@
 
 ## 3. Test it in 60 seconds
 
-1. Open **[team30-alpha.vercel.app/tech](https://team30-alpha.vercel.app/tech)** and tap **EN**.
-2. Pick any **Lyon** technician, then **Another job**.
-3. Tap the first example, or tap the microphone and read it aloud. You should see an invoice of **€555.59 excl. VAT**: €69 travel, €129 labour, €357.59 part.
-4. Go back and try the two others: a **Premium** customer (nothing to invoice) and a **missing part** (€86, part to order).
-5. Tap **Yes**, then **See in the back office**, and approve.
+1. Open **[team30-alpha.vercel.app](https://team30-alpha.vercel.app)**, tap **EN**, then **See a real case**. Dicte replays the 8 October job and finds the forgotten €567.30. The card shows a later deadline, because the job is replayed as if it happened today.
+2. Go to **[/tech](https://team30-alpha.vercel.app/tech)**. A short guide shows the two main buttons, **Speak** and **Type**, the first time.
+3. Pick any technician (a **Lyon** one if you want to dictate), then **Another job**.
+4. Tap **A repair to invoice**, or tap **Speak** and read it aloud. You should see an invoice of **€555.59 excl. VAT**: €69 travel, €129 labour, €357.59 part.
+5. Go back and try the two others: a **Premium** customer (nothing to invoice) and a **missing part** (€86, part to order).
+6. Tap **Yes**, then **See in the back office**, and approve.
 
 The examples are only sentences. The customer, the machine, the contract and the amounts are looked up and calculated live from Brévane's files. Edit a sentence and the result changes.
 
@@ -121,7 +125,7 @@ Red boxes are human decisions. Black boxes are AI work.
 - **How we worked in parallel.** We wrote one API contract first ([`specs/CONTRAT-API.md`](./specs/CONTRAT-API.md)). The frontend ran on sample data until the backend was ready.
 - **How we caught mistakes.** Amounts are tested against the price list and contract clauses. The best bug came from a real phone: the microphone wrote "40 cinq minutes" and Dicte understood 5 minutes instead of 45. It is fixed, and it now has a test.
 
-**AI inside the product.** AI has one job: turning speech into fields. Each field must quote the technician's exact words, or it is thrown away. AI never outputs a price, a decision or a date. When the model does not answer, a rule-based parser takes over so the technician is never stuck. [`/api/health`](https://api-production-9f38c806.up.railway.app/api/health) shows which one is running (`modele` or `regles`).
+**AI inside the product.** AI has one job: turning speech into fields. Each field must quote the technician's exact words, or it is thrown away. AI never outputs a price, a decision or a date. When the model does not answer, a rule-based parser takes over so the technician is never stuck. During the hackathon, Meta's API sometimes answered with a temporary 404, so this fallback has already been useful. [`/api/health`](https://api-production-9f38c806.up.railway.app/api/health) shows which one is running (`modele` or `regles`).
 
 ---
 
