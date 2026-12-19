@@ -144,7 +144,9 @@ RESULTATS = [
                    r"|toujours en panne|ne marche toujours pas|rien fait"),
     ("resolu", r"[çc]a marche|c['’ ]?est reparti|tout est (?:ok|bon)|(?<!ne )fonctionne(?! plus)|r[ée]solu|\bok\b"),
 ]
-MANQUE = r"manquai|[àa] commander|\bcder\b|pas dans le v[ée]hicule|pas dans le camion|pas en stock|j'en avais pas"
+# « Besoin pompe POMPE-POL-100, non dispo » (bons lyonnais réels) : la pièce manque, elle n'est pas posée.
+MANQUE = (r"manquai|[àa] commander|\bcder\b|pas dans le v[ée]hicule|pas dans le camion|pas en stock|j'en avais pas"
+          r"|non dispo|\bbesoin\b")
 POSE = r"chang[ée]|remplac|pos[ée]|\bmis\b|install|remis"
 RETOUR = r"repasser|je repasse|revisite|revenir|retour [àa] planifier"
 CLIENT_ABSENT = r"client absent|personne sur place|porte close"

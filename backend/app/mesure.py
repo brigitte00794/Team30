@@ -4,13 +4,18 @@ Chaque euro est calculé par les règles de la spec 04 (decider_facture) sur l'h
 intervention par intervention : jamais une moyenne, jamais un chiffre écrit en dur. Tout est en
 centimes entiers. Les données sont lues dans data/ (lecture seule) par la base de donnees.py.
 """
+import random
 import threading
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from . import donnees, validation
+from .comprendre import comprendre
 from .decisions.facture import decider_facture
+from .decisions.garantie import DELAI_RECLAMATION_JOURS, decider_garantie
 from .modeles import (Bon, Clause, ClientResolu, ContratBon, ContratResolu, Decision, MachineResolue, PieceBon,
                       PieceResolue, Resolution)
+from .retrouver import Candidat, rechercher, vers_resolution
 
 # Règle de coupure comptable : passé six semaines, un bon non facturé ne le sera jamais.
 DELAI_FACTURATION_JOURS = 42
@@ -102,9 +107,20 @@ def bon_historique(p: Passage, pieces: list[tuple[str, int]], index) -> tuple[Bo
                                        prix_vente_cents=c.prix_vente_cents if c else 0, quantite=q, confiance=1.0))
     res = Resolution(agence=p.agence, type_intervention=p.type, date=p.date,
                      client=ClientResolu(ref=p.client_ref, nom=p.client_nom, confiance=1.0),
-                     machine=MachineResolue(id=p.equipement_id, confiance=1.0), pieces=pieces_res,
+                     machine=_machine(p.equipement_id, index), pieces=pieces_res,
                      contrat=ContratResolu(id=p.contrat_id, formule=p.formule, confiance=1.0))
     return bon, res
+
+
+def _machine(equipement_id: str | None, index) -> MachineResolue:
+    """La fiche du parc de la machine (marque, mise en service, n° de série), utile à la garantie (spec 05)."""
+    m = index.machine(equipement_id) if equipement_id else None
+    if m is None:                     # bons lyonnais : machine décrite en texte libre, hors parc
+        return MachineResolue(id=equipement_id, confiance=1.0)
+    return MachineResolue(id=m.equipement_id, type=m.type, marque=m.marque, modele=m.modele,
+                          localisation=m.localisation, date_mise_en_service=m.date_mise_en_service,
+                          numero_serie=m.numero_serie, fluide=m.fluide, charge_kg=m.charge_kg,
+                          dernier_controle=m.dernier_controle, confiance=1.0)
 
 
 def valoriser(p: Passage, pieces: dict, index) -> Decision | None:
@@ -222,9 +238,217 @@ def factures_a_tort(con, index, jour: date) -> tuple[dict, list[dict]]:
     }, details
 
 
+# --- 2.1 Ce qu'on peut encore rattraper lundi ---------------------------------------------------
+
+def a_facturer_lundi(con, index, jour: date) -> tuple[dict, list[dict]]:
+    """Interventions terminées non facturées de moins de six semaines : encore facturables (MES-2.1).
+
+    Chaque ligne porte la facture calculée par la spec 04 et sa date limite (six semaines après le passage).
+    """
+    seuil = jour - timedelta(days=DELAI_FACTURATION_JOURS)
+    pieces = pieces_posees(con)
+    details = []
+    for p in passages(con):
+        if p.facture or not seuil <= p.date <= jour:
+            continue
+        decision = valoriser(p, pieces, index)
+        if decision is not None and decision.montant_cents:
+            ligne = _ligne(p, decision)
+            ligne["date_limite"] = (p.date + timedelta(days=DELAI_FACTURATION_JOURS)).isoformat()
+            details.append(ligne)
+    details = _trier(details)
+    total = sum(d["montant_cents"] for d in details)
+    par_agence = {}
+    for d in details:
+        a = par_agence.setdefault(d["agence"], {"n": 0, "montant_cents": 0})
+        a["n"] += 1
+        a["montant_cents"] += d["montant_cents"]
+    return {
+        "valeur": total, "unite": "centimes HT", "montant_cents": total, "nb_lignes": len(details),
+        "seuil": seuil.isoformat(), "clause": CLAUSE_SIX_SEMAINES.model_dump(),
+        "periode": f"du {seuil.isoformat()} au {jour.isoformat()}",
+        "methode": "Interventions terminées sans facture depuis moins de six semaines, chiffrées par les règles de "
+                   "facturation (spec 04) ; les plus gros montants d'abord, chacune avec sa date limite.",
+        "sources": "interventions_idf.csv, interventions_lyon.csv, factures_idf_sage.csv, factures_lyon_ebp.csv",
+        "par_agence": par_agence,
+    }, details
+
+
+def garanties_reclamables(con, index, jour: date) -> tuple[dict, list[dict]]:
+    """Pièces posées depuis moins de 60 jours, réclamables au fabricant selon la spec 05 (MES-2.2).
+
+    Une pièce déjà réclamée (garanties_constructeur.csv) n'est jamais proposée une deuxième fois.
+    """
+    debut = jour - timedelta(days=DELAI_RECLAMATION_JOURS)
+    deja = set(con.execute("SELECT intervention_id, ref_piece FROM garanties_constructeur").fetchall())
+    pieces = pieces_posees(con)
+    details = []
+    for p in passages(con):
+        if not (debut <= p.date <= jour and p.id in pieces):
+            continue
+        bon, res = bon_historique(p, pieces[p.id], index)
+        for decision in decider_garantie(bon, res, jour, deja):
+            ref = next(pr.cle for pr in decision.preuves if pr.source == "catalogue_pieces.csv")
+            date_limite = next(pr.valeur for pr in decision.preuves if pr.cle == "date_limite")
+            details.append({"id": p.id, "agence": p.agence, "date": p.date.isoformat(), "client_ref": p.client_ref,
+                            "client_nom": p.client_nom, "machine": p.equipement_id, "marque": res.machine.marque,
+                            "ref_piece": ref, "montant_cents": decision.montant_cents, "date_limite": date_limite,
+                            "issue": decision.issue, "motif": decision.motif})
+    details = _trier(details)
+    total = sum(d["montant_cents"] for d in details)
+    par_marque = {}
+    for d in details:
+        m = par_marque.setdefault(d["marque"], {"n": 0, "montant_cents": 0})
+        m["n"] += 1
+        m["montant_cents"] += d["montant_cents"]
+    nb, acceptees, avoirs = con.execute(
+        """SELECT count(*), count(*) FILTER (WHERE statut = 'acceptée'), coalesce(sum(avoir_cents), 0)
+           FROM garanties_constructeur"""
+    ).fetchone()
+    return {
+        "valeur": total, "unite": "centimes HT", "montant_cents": total, "nb_lignes": len(details),
+        "periode": f"pièces posées du {debut.isoformat()} au {jour.isoformat()}",
+        "methode": "Pièces posées depuis moins de 60 jours sur une machine encore sous garantie fabricant, "
+                   "éligibles selon les règles de garantie (spec 05) et jamais réclamées ; montant réclamable = "
+                   "prix d'achat de la pièce + forfait main-d'œuvre.",
+        "sources": "pieces_utilisees.csv, parc_equipements.csv, catalogue_pieces.csv, garanties_constructeur.csv",
+        "par_marque": par_marque,
+        "deposees": {"total": nb, "acceptees": acceptees, "avoirs_cents": avoirs},
+    }, details
+
+
+# --- 3.1 Le lot de contrôle : Dicte refait-il les factures que Brévane a faites ? -------------------
+
+TOLERANCE_CENTS = 100            # « exact » = à 1 € près (MES-3.2)
+SQL_BONS_LYON = """SELECT "N° bon", "Client", "Matériel", "Panne signalée", "Observations", "Durée", "Tech"
+                   FROM interventions_lyon"""
+
+
+def texte_du_bon(client, materiel, panne, observations, duree) -> str:
+    """Le texte d'un bon papier lyonnais, comme le technicien l'aurait dicté : le client (en-tête du bon),
+    la machine, la panne signalée, ce qu'il a fait et la durée."""
+    if duree and duree.strip().isdigit():     # Lyon note parfois des minutes nues (« 101 ») : c'est « 101 min »
+        duree = f"{duree.strip()} min"
+    morceaux = [client, materiel, panne, observations, f"Durée {duree}" if duree else None]
+    return ". ".join(m.strip().rstrip(".") for m in morceaux if m and m.strip()) + "."
+
+
+def _bons_lyonnais(con) -> dict[str, tuple]:
+    return {ligne[0]: ligne[1:] for ligne in con.execute(SQL_BONS_LYON).fetchall()}
+
+
+def _technicien(con, initiales: str | None, jour: date):
+    """Le technicien du bon (initiales + Vénissieux, départagé par le planning) ; à défaut, l'agence seule."""
+    tech = donnees.technicien(con, initiales, "Vénissieux", jour) if initiales else None
+    return tech or donnees.Technicien(matricule="?", nom="?", initiales=initiales or "?", agence="Vénissieux",
+                                      poste="")
+
+
+def rejouer(con, index, p: Passage, brut: tuple) -> dict:
+    """Rejoue un bon historique dans le flux complet : comprendre (02) → retrouver (03) → facturer (04).
+
+    Comme dans l'application, le technicien part de sa visite planifiée : client, machine et type de
+    visite (dépannage, retour, contrôle) sont connus ; le texte, lui, est lu et chiffré par Dicte.
+    """
+    client, materiel, panne, observations, duree, initiales = brut
+    texte = texte_du_bon(client, materiel, panne, observations, duree)
+    tech = _technicien(con, initiales, p.date)
+    lecture = comprendre(texte)
+    client_visite = Candidat(p.client_ref, p.client_nom or p.client_ref, 1.0, 1.0)
+    machine_visite = Candidat(p.equipement_id, p.equipement_id, 1.0, 1.0) if p.equipement_id else None
+    recherche = rechercher(con, index, lecture, texte, tech, p.date,
+                           client_impose=client_visite, machine_imposee=machine_visite)
+    bon = validation.assembler_bon(p.id, tech, p.date, texte, lecture, recherche, index)
+    res = vers_resolution(recherche, index, tech, p.date).model_copy(update={"type_intervention": p.type})
+    decision = decider_facture(bon, res, p.date)
+    return {"texte": texte, "source": lecture.source, "decision": decision,
+            "pieces_trouvees": sorted(pr.ref for pr in res.pieces if pr.ref and not pr.manquante)}
+
+
+def _mediane(valeurs: list[int]) -> int:
+    """Médiane en entiers (centimes) : pas de float."""
+    if not valeurs:
+        return 0
+    v, m = sorted(valeurs), len(valeurs) // 2
+    return v[m] if len(v) % 2 else (v[m - 1] + v[m]) // 2
+
+
+def lot_de_controle(con, index, n: int = 50, graine: int = 42) -> dict:
+    """Tire n bons lyonnais hors contrat facturés (graine fixe), les rejoue et compare au montant facturé
+    (MES-3.1 à MES-3.3). Le mode indique si le texte a été lu par le modèle ou par les règles."""
+    bruts = _bons_lyonnais(con)
+    pieces = pieces_posees(con)
+    candidats = sorted(p.id for p in passages(con)
+                       if p.agence == "Vénissieux" and p.formule is None and p.facture_cents and p.id in bruts)
+    tires = random.Random(graine).sample(candidats, n)
+    par_id = {p.id: p for p in passages(con) if p.id in set(tires)}
+    bons, sources = [], set()
+    for bon_id in tires:
+        p = par_id[bon_id]
+        rejeu = rejouer(con, index, p, bruts[bon_id])
+        sources.add(rejeu["source"])
+        d = rejeu["decision"]
+        decide = d.montant_cents or 0
+        reelles = sorted(ref for ref, _ in pieces.get(bon_id, []))
+        bons.append({"id": bon_id, "date": p.date.isoformat(), "type": p.type, "texte": rejeu["texte"],
+                     "facture": p.facture, "facture_reelle_cents": p.facture_cents, "montant_decide_cents": decide,
+                     "ecart_cents": decide - p.facture_cents, "issue": d.issue,
+                     "lignes": [{"libelle": l.libelle, "total_cents": l.total_cents} for l in d.lignes],
+                     "pieces_reelles": reelles, "pieces_trouvees": rejeu["pieces_trouvees"],
+                     "piece_ok": reelles == rejeu["pieces_trouvees"]})
+    exacts = [b for b in bons if abs(b["ecart_cents"]) <= TOLERANCE_CENTS]
+    return {
+        "mode": sources.pop() if len(sources) == 1 else "mixte", "n": len(bons), "graine": graine,
+        "exacts": len(exacts), "part_exacte": _taux(len(exacts), len(bons)),
+        "ecart_median_cents": _mediane([abs(b["ecart_cents"]) for b in bons]),
+        "pieces_ok": sum(b["piece_ok"] for b in bons), "tolerance_cents": TOLERANCE_CENTS,
+        "methode": f"{n} bons lyonnais hors contrat et facturés, tirés au hasard (graine {graine}). Chacun est rejoué "
+                   "comme une visite planifiée (client, machine et type de visite connus) ; son texte (matériel, panne "
+                   "signalée, observations, durée) est lu et chiffré par Dicte. On compare au montant réellement "
+                   "facturé dans EBP, à 1 € près.",
+        "sources": "interventions_lyon.csv, factures_lyon_ebp.csv, pieces_utilisees.csv",
+        "bons": bons, "ecarts": [b for b in bons if abs(b["ecart_cents"]) > TOLERANCE_CENTS],
+    }
+
+
+# --- 3.1 Cinq vrais bons pour la démo (MES-3.4) -------------------------------------------------------
+
+# Une catégorie par situation que l'agent doit savoir traiter ; machine identifiée dans « Matériel ».
+CATEGORIES_EXEMPLES = [
+    ("hors_contrat", lambda p: p.type == "depannage" and p.formule is None and p.resultat == "resolu"
+                               and p.facture is not None),
+    ("sous_contrat", lambda p: p.type == "depannage" and p.formule is not None and p.resultat == "resolu"),
+    ("retour", lambda p: p.type == "revisite"),
+    ("controle_etancheite", lambda p: p.type == "controle_etancheite"),
+    ("piece_manquante", lambda p: p.resultat == "piece_a_commander"),
+]
+
+
+def exemples(con) -> list[dict]:
+    """Pour chaque catégorie, le bon lyonnais le plus récent dont le technicien est connu (règle fixe)."""
+    bruts = _bons_lyonnais(con)
+    recents = sorted((p for p in passages(con) if p.agence == "Vénissieux" and p.equipement_id and p.id in bruts),
+                     key=lambda p: (p.date, p.id), reverse=True)
+    choisis = []
+    for categorie, convient in CATEGORIES_EXEMPLES:
+        for p in recents:
+            client, materiel, panne, observations, duree, initiales = bruts[p.id]
+            tech = donnees.technicien(con, initiales, "Vénissieux", p.date) if initiales else None
+            if convient(p) and client and observations and tech:     # le client nommé : la démo le retrouve
+                choisis.append({
+                    "numero_bon": p.id, "categorie": categorie, "technicien": tech.matricule,
+                    "texte": texte_du_bon(client, materiel, panne, observations, duree),
+                    "attendu": {"date": p.date.isoformat(), "type": p.type, "resultat": p.resultat,
+                                "contrat": p.formule, "facture": p.facture, "facture_cents": p.facture_cents},
+                })
+                break
+    return choisis
+
+
 # --- Tous les indicateurs, calculés une fois par jour et gardés en mémoire --------------------------
 
-INDICATEURS = {"fuite": fuite, "factures_a_tort": factures_a_tort}
+INDICATEURS = {"fuite": fuite, "factures_a_tort": factures_a_tort, "a_facturer_lundi": a_facturer_lundi,
+               "garanties": garanties_reclamables}
 
 _cache: dict[date, dict] = {}
 _verrou = threading.Lock()

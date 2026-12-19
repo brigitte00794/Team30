@@ -128,3 +128,115 @@ def test_details_pagines(api, fuite):
 
 def test_details_indicateur_inconnu(api):
     assert api.get("/api/direction/inconnu/details").status_code == 404
+
+
+# --- 2.1 À facturer lundi : moins de six semaines, encore facturable (MES-2.1) ---------------------
+
+@pytest.fixture(scope="module")
+def lundi(base):
+    con, index = base
+    return mesure.a_facturer_lundi(con, index, JOUR)
+
+
+def test_a_facturer_lundi(base, lundi, fuite):
+    con, index = base
+    indicateur, details = lundi
+    assert details
+    for d in details:
+        assert d["facture"] is None and d["montant_cents"] > 0
+        assert SEUIL <= date.fromisoformat(d["date"]) <= JOUR
+        assert date.fromisoformat(d["date_limite"]) == date.fromisoformat(d["date"]) + timedelta(days=42)
+    assert [d["montant_cents"] for d in details] == sorted((d["montant_cents"] for d in details), reverse=True)
+    assert indicateur["montant_cents"] == sum(d["montant_cents"] for d in details)
+    assert {d["id"] for d in details}.isdisjoint({d["id"] for d in fuite[1]})
+    passages = {p.id: p for p in mesure.passages(con)}
+    pieces = mesure.pieces_posees(con)
+    for d in details[:10]:                                    # la facture calculée est celle de la spec 04
+        assert mesure.valoriser(passages[d["id"]], pieces, index).montant_cents == d["montant_cents"]
+
+
+# --- 2.1 Garanties encore réclamables : pièce posée il y a moins de 60 jours (MES-2.2) ------------
+
+@pytest.fixture(scope="module")
+def garanties(base):
+    con, index = base
+    return mesure.garanties_reclamables(con, index, JOUR)
+
+
+def test_garanties_reclamables(base, garanties):
+    con, _ = base
+    indicateur, details = garanties
+    assert details
+    deja = set(con.execute("SELECT intervention_id, ref_piece FROM garanties_constructeur").fetchall())
+    for d in details:
+        assert JOUR - timedelta(days=60) <= date.fromisoformat(d["date"]) <= JOUR
+        assert date.fromisoformat(d["date_limite"]) >= JOUR
+        assert (d["id"], d["ref_piece"]) not in deja           # jamais une pièce déjà réclamée
+        assert d["marque"] and d["montant_cents"] > 0
+    assert indicateur["montant_cents"] == sum(d["montant_cents"] for d in details)
+    assert indicateur["nb_lignes"] == len(details)
+
+
+def test_garanties_deja_deposees(base, garanties):
+    con, _ = base
+    indicateur, _ = garanties
+    total, acceptees, avoirs = con.execute(
+        "SELECT count(*), count(*) FILTER (WHERE statut = 'acceptée'), sum(avoir_cents) FROM garanties_constructeur"
+    ).fetchone()
+    assert indicateur["deposees"] == {"total": total, "acceptees": acceptees, "avoirs_cents": avoirs}
+
+
+# --- 3.1 Lot de contrôle : 50 bons lyonnais hors contrat facturés, rejoués dans le flux complet -----
+
+@pytest.fixture(scope="module")
+def lot(base):
+    con, index = base
+    return mesure.lot_de_controle(con, index, n=50, graine=42)
+
+
+def test_lot_tire_50_bons_lyonnais_hors_contrat_factures(base, lot):
+    con, _ = base
+    passages = {p.id: p for p in mesure.passages(con)}
+    ids = [b["id"] for b in lot["bons"]]
+    assert lot["n"] == len(ids) == len(set(ids)) == 50
+    for i in ids:
+        p = passages[i]
+        assert p.agence == "Vénissieux" and p.formule is None and p.facture and p.facture_cents > 0
+
+
+def test_lot_compare_au_montant_facture(lot):
+    assert lot["mode"] == "regles"                             # pas de clé dans les tests
+    exacts = [b for b in lot["bons"] if abs(b["ecart_cents"]) <= 100]
+    assert lot["exacts"] == len(exacts)
+    assert lot["part_exacte"] == round(len(exacts) / 50, 4)
+    assert isinstance(lot["ecart_median_cents"], int) and lot["ecart_median_cents"] >= 0
+    for b in lot["bons"]:
+        assert b["ecart_cents"] == b["montant_decide_cents"] - b["facture_reelle_cents"]
+        assert b["texte"].strip() and "pieces_reelles" in b and "pieces_trouvees" in b
+    assert {b["id"] for b in lot["ecarts"]} == {b["id"] for b in lot["bons"] if abs(b["ecart_cents"]) > 100}
+
+
+def test_lot_reproductible(base, lot):
+    con, index = base
+    assert mesure.lot_de_controle(con, index, n=50, graine=42) == lot          # propriété P1
+    autre = mesure.lot_de_controle(con, index, n=50, graine=7)
+    assert [b["id"] for b in autre["bons"]] != [b["id"] for b in lot["bons"]]
+
+
+# --- 3.1 Cinq vrais bons historiques pour la démo (MES-3.4) ---------------------------------------
+
+def test_exemples(base):
+    con, _ = base
+    exemples = mesure.exemples(con)
+    assert len(exemples) == 5
+    assert len({e["categorie"] for e in exemples}) == 5
+    for e in exemples:
+        assert {"texte", "technicien", "attendu", "numero_bon", "categorie"} <= set(e)
+        assert e["numero_bon"].startswith("LY") and e["texte"].strip()
+        assert donnees.technicien(con, e["technicien"]) is not None   # le front peut l'envoyer tel quel
+    assert mesure.exemples(con) == exemples
+
+
+def test_route_exemples(api, base):
+    con, _ = base
+    assert api.get("/api/exemples").json() == mesure.exemples(con)

@@ -37,6 +37,16 @@ def test_interventions_paris_et_lyon(con):
     assert paris["resultat"] == "piece_a_commander" and paris["texte"].startswith("condensateur de démarrage HS")
 
 
+def test_lyon_identifiant_du_parc_dans_materiel(con):
+    # 6 964 bons lyonnais ont un identifiant exact du parc dans « Matériel » : c'est la machine (et son contrat).
+    avec_id = ligne(con, "SELECT * FROM interventions WHERE id = 'LY26-5536'")
+    assert avec_id["equipement_id"] == "EQ-261728" and avec_id["materiel_texte"] is None
+    sans_id = ligne(con, "SELECT * FROM interventions WHERE id = 'LY24-0001'")
+    assert sans_id["equipement_id"] is None and sans_id["materiel_texte"] == "la plonge comptoir"
+    n = ligne(con, "SELECT count(*) AS n FROM interventions WHERE agence = 'Vénissieux' AND equipement_id IS NOT NULL")
+    assert n["n"] == 6964
+
+
 def test_vocabulaire_commun(con):
     # Lyon (DEP, RETOUR, « piece a commander ») est ramené au vocabulaire de Paris et du contrat d'API.
     types = {t for (t,) in con.execute("SELECT DISTINCT type FROM interventions").fetchall()}

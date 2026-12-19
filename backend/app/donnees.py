@@ -98,7 +98,11 @@ VUES = [
               TRY_CAST(duree_sur_site_min AS INTEGER) AS duree_sur_site_min, technicien, compte_rendu AS texte
        FROM interventions_idf
        UNION ALL
-       SELECT "N° bon", 'Vénissieux', date_interv, "Code client", NULL, "Matériel",
+       -- Plus d'un bon lyonnais sur deux porte dans « Matériel » l'identifiant exact du parc (EQ-…) :
+       -- c'est alors la machine, et son contrat ; sinon c'est une description libre (« la plonge »).
+       SELECT "N° bon", 'Vénissieux', date_interv, "Code client",
+              CASE WHEN regexp_full_match(trim("Matériel"), 'EQ-[0-9]+') THEN trim("Matériel") END,
+              CASE WHEN NOT regexp_full_match(trim("Matériel"), 'EQ-[0-9]+') THEN "Matériel" END,
               CASE "Type" WHEN 'DEP' THEN 'depannage' WHEN 'RETOUR' THEN 'revisite'
                           WHEN 'CTRL FLUIDE' THEN 'controle_etancheite' WHEN 'PREV' THEN 'preventive'
                           WHEN 'INSTAL' THEN 'installation' WHEN 'VISITE' THEN 'visite_devis' END,

@@ -166,6 +166,12 @@ def export_factures(agence: str | None = None) -> Response:
                     headers={"Content-Disposition": f'attachment; filename="{nom}"'})
 
 
+@app.get("/api/exemples")
+def exemples() -> list[dict]:
+    """Cinq vrais bons lyonnais historiques pour la démo : {texte, technicien, attendu} (MES-3.4)."""
+    return mesure.exemples(base())
+
+
 @app.get("/api/direction/{indicateur}/details")
 def details_indicateur(indicateur: str, page: int = Query(1, ge=1), taille: int = Query(50, ge=1, le=1000)) -> dict:
     """Les lignes sources d'un chiffre de l'écran direction, page par page (MES-1.4)."""
