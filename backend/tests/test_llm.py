@@ -132,3 +132,16 @@ def test_la_cle_n_est_jamais_journalisee(avec_cle, monkeypatch, caplog):
         llm.appeler("s", "t", Lecture)
     assert "jetons" in caplog.text                   # durée et jetons journalisés
     assert "cle-secrete-de-test" not in caplog.text
+
+
+def test_panne_journalisee_avec_code_et_message_sans_la_cle(avec_cle, monkeypatch, caplog):
+    # Pour diagnostiquer en ligne : code HTTP, adresse appelée et début du message, jamais la clé.
+    requete = httpx2.Request("POST", "https://api.meta.ai/v1/chat/completions")
+    introuvable = openai.NotFoundError("Model muse-spark-1.3 not found for key cle-secrete-de-test",
+                                       response=httpx2.Response(404, request=requete), body=None)
+    brancher(monkeypatch, FauxClient(introuvable))
+    with caplog.at_level(logging.WARNING):
+        assert llm.appeler("s", "t", Lecture) is None
+    assert "404" in caplog.text and "Model muse-spark-1.3 not found" in caplog.text
+    assert "https://api.meta.ai/v1/chat/completions" in caplog.text
+    assert "cle-secrete-de-test" not in caplog.text
