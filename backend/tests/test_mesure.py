@@ -240,3 +240,81 @@ def test_exemples(base):
 def test_route_exemples(api, base):
     con, _ = base
     assert api.get("/api/exemples").json() == mesure.exemples(con)
+
+
+# --- 3.2 GET /api/direction assemble tout (contrat d'API + colonnes de l'écran) -------------------
+
+CLES_CONTRAT = {"fuite", "a_facturer_lundi", "garanties", "fluides", "taux_auto", "lot_controle"}
+
+
+@pytest.fixture(scope="module")
+def direction(api):
+    from backend.app import validation
+    validation.registre = validation.Registre()
+    reponse = api.get("/api/direction")
+    assert reponse.status_code == 200
+    return reponse.json()
+
+
+def test_direction_respecte_le_contrat(direction, fuite, lundi, garanties):
+    assert CLES_CONTRAT <= set(direction)
+    assert {"factures_a_tort", "premier_passage", "retours", "attente_piece", "date_donnees"} <= set(direction)
+    assert direction["date_donnees"] == JOUR.isoformat()
+    assert direction["fuite"]["montant_cents"] == fuite[0]["montant_cents"]
+    assert direction["a_facturer_lundi"]["montant_cents"] == lundi[0]["montant_cents"]
+    assert direction["garanties"]["montant_cents"] == garanties[0]["montant_cents"]
+    assert direction["fluides"]["par_agence"]["Vénissieux"] == 1854
+    assert direction["attente_piece"]["valeur"] == 43
+    assert direction["taux_auto"] is None                     # aucune décision encore dans la file
+
+
+def test_direction_lot_de_controle(direction, lot):
+    resume = direction["lot_controle"]
+    assert resume["mode"] == "regles" and resume["bons"] == 50
+    assert resume["exacts"] == lot["exacts"]
+    assert resume["exacts_pct"] == round(100 * lot["exacts"] / 50)
+    assert "bons" not in resume or isinstance(resume["bons"], int)   # la liste est dans les détails
+
+
+def test_colonnes_de_l_ecran_et_aucun_bouton_mort(api, direction):
+    assert len(direction["colonnes"]) == 3
+    chiffres = [c["principal"] for c in direction["colonnes"]]
+    chiffres += [s for c in direction["colonnes"] for s in c["secondaires"]]
+    for chiffre in chiffres:
+        assert chiffre["unite"] in {"cents", "pourcent", "nombre"}
+        assert chiffre["valeur"] is None or isinstance(chiffre["valeur"], int)
+        details = api.get(f"/api/direction/{chiffre['indicateur']}/details")
+        assert details.status_code == 200, chiffre["indicateur"]   # chaque chiffre ouvre ses lignes sources
+        corps = details.json()
+        assert {"titre", "colonnes", "lignes", "total"} <= set(corps)
+        for ligne in corps["lignes"][:3]:
+            assert {c["cle"] for c in corps["colonnes"]} <= set(ligne)
+    for colonne in direction["colonnes"]:
+        assert colonne["titre"] and colonne["phrase"]
+
+
+def test_taux_auto_suit_la_file(api, base):
+    from backend.app import validation
+    con, index = base
+    validation.registre = validation.Registre()
+    validation.traiter_bon(con, index, "E059", "Pizzeria Fratelli, chambre froide ne descend plus, changé le "
+                                               "compresseur COMP-KAL-114, 1h30 sur place, c'est reparti.")
+    decisions = list(validation.registre.decisions.values())
+    auto = sum(d.statut == "auto" for d in decisions)
+    d = api.get("/api/direction").json()
+    assert d["taux_auto"] == round(auto / len(decisions), 4)
+    assert d["ia"]["bons"] == 1 and d["ia"]["decisions"] == len(decisions)
+    validation.registre = validation.Registre()
+
+
+def test_aucun_chiffre_de_la_direction_en_dur_dans_le_front(direction):
+    # Propriété P2 : l'écran lit /api/direction ; les maquettes (web/mocks, NEXT_PUBLIC_MOCKS=1) sont à part.
+    from pathlib import Path
+    racine = Path(__file__).resolve().parents[2] / "web"
+    chiffres = {str(direction["fuite"]["montant_cents"]), str(direction["a_facturer_lundi"]["montant_cents"]),
+                str(direction["fuite"]["montant_cents"] // 100), str(direction["a_facturer_lundi"]["montant_cents"] // 100)}
+    for fichier in racine.rglob("*.ts*"):
+        if "node_modules" in fichier.parts or "mocks" in fichier.parts or ".next" in fichier.parts:
+            continue
+        texte = fichier.read_text(encoding="utf-8", errors="ignore").replace("_", "")
+        assert not any(c in texte for c in chiffres), fichier

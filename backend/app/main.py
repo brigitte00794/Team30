@@ -38,6 +38,12 @@ def _charger_en_fond() -> None:
         journal.info("Données chargées")
     except Exception:  # on journalise, le service reste en ligne et l'indique dans /api/health
         journal.exception("Échec du chargement des données")
+        return
+    try:   # chiffres de la direction (spec 11) : prêts avant le premier écran, sans bloquer les bons
+        mesure.prechauffer(etat["con"].cursor(), etat["index"], reglages().dicte_aujourdhui)
+        journal.info("Chiffres de la direction calculés")
+    except Exception:
+        journal.exception("Échec du calcul des chiffres de la direction")
 
 
 @asynccontextmanager
@@ -170,6 +176,12 @@ def export_factures(agence: str | None = None) -> Response:
 def exemples() -> list[dict]:
     """Cinq vrais bons lyonnais historiques pour la démo : {texte, technicien, attendu} (MES-3.4)."""
     return mesure.exemples(base())
+
+
+@app.get("/api/direction")
+def direction() -> dict:
+    """Fuite, à facturer lundi, garanties, fluides, taux automatique, lot de contrôle (spec 11, CONTRAT-API)."""
+    return mesure.direction(base(), etat["index"], reglages().dicte_aujourdhui)
 
 
 @app.get("/api/direction/{indicateur}/details")

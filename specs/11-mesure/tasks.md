@@ -10,7 +10,7 @@
 - [x] 3.1 Lot de contrôle de 50 bons lyonnais (mode indiqué) + `/api/exemples`
   - _Exigences : MES-3.1, MES-3.2, MES-3.3, MES-3.4_
   - 30 min · S · P2
-- [ ] 3.2 Route `/api/direction` qui assemble tout
+- [x] 3.2 Route `/api/direction` qui assemble tout
   - Test : propriété P2
   - _Exigences : MES-1.4_
   - 10 min · S · P2

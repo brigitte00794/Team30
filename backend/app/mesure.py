@@ -9,7 +9,7 @@ import threading
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from . import donnees, validation
+from . import donnees, llm, validation
 from .comprendre import comprendre
 from .decisions.facture import decider_facture
 from .decisions.garantie import DELAI_RECLAMATION_JOURS, decider_garantie
@@ -166,7 +166,8 @@ def fuite(con, index, jour: date) -> tuple[dict, list[dict]]:
     pieces = pieces_posees(con)
     groupes: dict[tuple, dict] = {}
     details = []
-    for p in passages(con):
+    tous = passages(con)
+    for p in tous:
         if p.date >= seuil:
             continue
         cle = (p.agence, p.type, p.formule or "hors contrat")
@@ -199,6 +200,7 @@ def fuite(con, index, jour: date) -> tuple[dict, list[dict]]:
     return {
         "valeur": total, "unite": "centimes HT", "montant_cents": total, "nb_lignes": len(details),
         "seuil": seuil.isoformat(), "clause": CLAUSE_SIX_SEMAINES.model_dump(),
+        "debut": min(p.date for p in tous).isoformat(),
         "periode": f"jusqu'au {(seuil - timedelta(days=1)).isoformat()}",
         "methode": "Interventions terminées sans facture liée depuis plus de six semaines, chacune valorisée par "
                    "les règles de facturation (spec 04) avec son contrat du jour : ce que le contrat couvre vaut 0 €. "
@@ -445,18 +447,149 @@ def exemples(con) -> list[dict]:
     return choisis
 
 
+# --- 3.2 Les autres chiffres de l'écran direction -------------------------------------------------
+
+def fluides(con, index, jour: date) -> tuple[dict, list[dict]]:
+    """Machines avec un fluide frigorigène mais sans charge connue : à lire sur la plaque (spec 07)."""
+    lignes = con.execute(
+        """SELECT equipement_id, agence, client_ref, type, marque, fluide FROM parc
+           WHERE nullif(trim(fluide), '') IS NOT NULL AND nullif(trim(charge_kg), '') IS NULL
+           ORDER BY agence DESC, equipement_id"""
+    ).fetchall()
+    details = [dict(zip(("id", "agence", "client_ref", "type", "marque", "fluide"), ligne)) for ligne in lignes]
+    par_agence = {}
+    for d in details:
+        par_agence[d["agence"]] = par_agence.get(d["agence"], 0) + 1
+    return {"valeur": len(details), "unite": "machines", "nb_lignes": len(details), "par_agence": par_agence,
+            "methode": "Machines du parc avec un fluide frigorigène renseigné mais une charge (kg) vide : le contrôle "
+                       "d'étanchéité et son tonnage équivalent CO2 ne peuvent pas être calculés.",
+            "sources": "parc_equipements.csv"}, details
+
+
+def attente_piece(con, index, jour: date) -> tuple[dict, list[dict]]:
+    """Visites planifiées de la semaine bloquées en attente de pièce."""
+    lignes = con.execute(
+        """SELECT planif_id, agence, client_nom, CAST(date_prevue AS DATE), piece_attendue
+           FROM interventions_planifiees
+           WHERE statut = 'en_attente_piece' AND CAST(date_prevue AS DATE) BETWEEN ? AND ?
+           ORDER BY date_prevue, planif_id""",
+        [jour, jour + timedelta(days=6)],
+    ).fetchall()
+    details = [{"id": i, "agence": a, "client_nom": c, "date": d.isoformat(), "piece": pc} for i, a, c, d, pc in lignes]
+    return {"valeur": len(details), "unite": "visites", "nb_lignes": len(details),
+            "periode": f"du {jour.isoformat()} au {(jour + timedelta(days=6)).isoformat()}",
+            "methode": "Visites planifiées de la semaine au statut « en attente de pièce ».",
+            "sources": "interventions_planifiees.csv"}, details
+
+
+def premier_passage(con, index, jour: date) -> tuple[dict, list[dict]]:
+    """Part des dépannages terminés résolus dès la première visite, par agence."""
+    deps = [p for p in passages(con) if p.type == "depannage" and p.date <= jour]
+    par_agence = {}
+    for agence in sorted({p.agence for p in deps}):
+        du_site = [p for p in deps if p.agence == agence]
+        resolus = sum(p.resultat == "resolu" for p in du_site)
+        par_agence[agence] = {"depannages": len(du_site), "resolus": resolus, "taux": _taux(resolus, len(du_site))}
+    details = [{"id": p.id, "agence": p.agence, "client_nom": p.client_nom, "date": p.date.isoformat(),
+                "resultat": p.resultat} for p in sorted(deps, key=lambda p: (p.date, p.id), reverse=True)
+               if p.resultat != "resolu"]
+    resolus = sum(a["resolus"] for a in par_agence.values())
+    return {"valeur": _taux(resolus, len(deps)), "unite": "proportion", "nb_lignes": len(details),
+            "par_agence": par_agence,
+            "methode": "Dépannages terminés au résultat « résolu » ; le détail liste ceux qui ne l'ont pas été.",
+            "sources": "interventions_idf.csv, interventions_lyon.csv"}, details
+
+
+def retours(con, index, jour: date) -> tuple[dict, list[dict]]:
+    """Visites de retour rapportées aux dépannages, par agence."""
+    termines = [p for p in passages(con) if p.date <= jour]
+    par_agence = {}
+    for agence in sorted({p.agence for p in termines}):
+        deps = sum(p.agence == agence and p.type == "depannage" for p in termines)
+        rets = sum(p.agence == agence and p.type == "revisite" for p in termines)
+        par_agence[agence] = {"depannages": deps, "retours": rets, "taux": _taux(rets, deps)}
+    details = [{"id": p.id, "agence": p.agence, "client_nom": p.client_nom, "date": p.date.isoformat()}
+               for p in sorted(termines, key=lambda p: (p.date, p.id), reverse=True) if p.type == "revisite"]
+    deps = sum(a["depannages"] for a in par_agence.values())
+    return {"valeur": _taux(len(details), deps), "unite": "proportion", "nb_lignes": len(details),
+            "par_agence": par_agence, "methode": "Nombre de visites de retour divisé par le nombre de dépannages.",
+            "sources": "interventions_idf.csv, interventions_lyon.csv"}, details
+
+
+def ia() -> dict:
+    """Ce que l'agent a traité depuis la mise en ligne (registre en mémoire), recalculé à chaque appel."""
+    decisions = list(validation.registre.decisions.values())
+    dossiers = list(validation.registre.bons.values())
+    auto = sum(d.statut == "auto" for d in decisions)
+    return {"bons": len(dossiers), "decisions": len(decisions), "auto": auto,
+            "taux_auto": _taux(auto, len(decisions)) if decisions else None,
+            "charges_lues": sum(d.lecture.charge_kg is not None for d in dossiers)}
+
+
+def _details_en_direct(indicateur: str) -> list[dict]:
+    """Lignes des chiffres « en direct » (la file du bureau), pas mises en cache."""
+    if indicateur == "taux_auto":
+        return [{"id": d.id, "type": d.type, "issue": d.issue, "statut": d.statut, "montant_cents": d.montant_cents}
+                for d in validation.registre.decisions.values()]
+    dossiers = list(validation.registre.bons.values())
+    if indicateur == "bons":
+        return [{"id": d.id, "technicien": d.bon.technicien if d.bon else None,
+                 "client_nom": d.bon.client.nom if d.bon else None, "date": d.jour.isoformat()} for d in dossiers]
+    return [{"id": d.id, "machine": d.bon.machine.libelle if d.bon else None, "fluide": d.lecture.fluide,
+             "charge_kg": str(d.lecture.charge_kg)} for d in dossiers if d.lecture.charge_kg is not None]
+
+
 # --- Tous les indicateurs, calculés une fois par jour et gardés en mémoire --------------------------
 
 INDICATEURS = {"fuite": fuite, "factures_a_tort": factures_a_tort, "a_facturer_lundi": a_facturer_lundi,
-               "garanties": garanties_reclamables}
+               "garanties": garanties_reclamables, "fluides": fluides, "attente_piece": attente_piece,
+               "premier_passage": premier_passage, "retours": retours}
+EN_DIRECT = {"taux_auto", "bons", "charges"}
+
+# Titre et colonnes du tableau de détail de chaque chiffre (l'écran affiche ce que le serveur décrit).
+TABLEAUX = {
+    "fuite": ("Interventions jamais facturées", [("id", "Bon", "texte"), ("agence", "Agence", "texte"),
+              ("client_nom", "Client", "texte"), ("date", "Date", "date"), ("type", "Type", "texte"),
+              ("formule", "Contrat", "texte"), ("montant_cents", "Montant HT", "cents")]),
+    "factures_a_tort": ("Factures émises alors que tout était couvert", [("id", "Bon", "texte"),
+              ("client_nom", "Client", "texte"), ("date", "Date", "date"), ("formule", "Contrat", "texte"),
+              ("facture", "Facture", "texte"), ("montant_facture_cents", "Facturé HT", "cents")]),
+    "a_facturer_lundi": ("Encore facturables", [("id", "Bon", "texte"), ("agence", "Agence", "texte"),
+              ("client_nom", "Client", "texte"), ("date", "Date", "date"), ("date_limite", "Date limite", "date"),
+              ("montant_cents", "Montant HT", "cents")]),
+    "garanties": ("Pièces encore réclamables au fabricant", [("id", "Bon", "texte"), ("client_nom", "Client", "texte"),
+              ("marque", "Marque", "texte"), ("ref_piece", "Pièce", "texte"), ("date_limite", "Date limite", "date"),
+              ("montant_cents", "Réclamable HT", "cents")]),
+    "fluides": ("Machines sans charge de fluide connue", [("id", "Machine", "texte"), ("agence", "Agence", "texte"),
+              ("client_ref", "Client", "texte"), ("type", "Type", "texte"), ("fluide", "Fluide", "texte")]),
+    "attente_piece": ("Visites en attente de pièce", [("id", "Visite", "texte"), ("client_nom", "Client", "texte"),
+              ("date", "Date prévue", "date"), ("piece", "Pièce attendue", "texte")]),
+    "premier_passage": ("Dépannages non résolus au premier passage", [("id", "Bon", "texte"),
+              ("agence", "Agence", "texte"), ("client_nom", "Client", "texte"), ("date", "Date", "date"),
+              ("resultat", "Résultat", "texte")]),
+    "retours": ("Visites de retour", [("id", "Bon", "texte"), ("agence", "Agence", "texte"),
+              ("client_nom", "Client", "texte"), ("date", "Date", "date")]),
+    "lot_controle": ("Lot de contrôle : Dicte contre la facture réelle", [("id", "Bon", "texte"),
+              ("type", "Type", "texte"), ("facture_reelle_cents", "Facturé", "cents"),
+              ("montant_decide_cents", "Dicte", "cents"), ("ecart_cents", "Écart", "cents")]),
+    "taux_auto": ("Décisions de la file", [("id", "Décision", "texte"), ("type", "Type", "texte"),
+              ("issue", "Issue", "texte"), ("statut", "Statut", "texte"), ("montant_cents", "Montant HT", "cents")]),
+    "bons": ("Bons dictés", [("id", "Bon", "texte"), ("technicien", "Technicien", "texte"),
+              ("client_nom", "Client", "texte"), ("date", "Date", "date")]),
+    "charges": ("Charges de fluide lues sur le terrain", [("id", "Bon", "texte"), ("machine", "Machine", "texte"),
+              ("fluide", "Fluide", "texte"), ("charge_kg", "Charge (kg)", "texte")]),
+}
 
 _cache: dict[date, dict] = {}
+_lots: dict[date, dict] = {}
 _verrou = threading.Lock()
+_verrou_lot = threading.Lock()
 
 
 def vider_cache() -> None:
-    with _verrou:
+    with _verrou, _verrou_lot:
         _cache.clear()
+        _lots.clear()
 
 
 def calculer(con, index, jour: date) -> dict:
@@ -467,9 +600,110 @@ def calculer(con, index, jour: date) -> dict:
         return _cache[jour]
 
 
+def lot_du_jour(con, index, jour: date, attendre: bool = True) -> dict | None:
+    """Le lot de contrôle, calculé une fois. Avec le modèle il peut être long : sans `attendre`,
+    on rend None tant qu'un autre fil (le démarrage) le calcule."""
+    if not _verrou_lot.acquire(blocking=attendre):
+        return None
+    try:
+        if jour not in _lots:
+            _lots[jour] = lot_de_controle(con, index)
+        return _lots[jour]
+    finally:
+        _verrou_lot.release()
+
+
+def prechauffer(con, index, jour: date) -> None:
+    """Au démarrage, en tâche de fond : tous les chiffres de la direction sont prêts avant le premier écran."""
+    calculer(con, index, jour)
+    lot_du_jour(con, index, jour)
+
+
+def _pourcent(partie: int, total: int) -> int:
+    """Pourcentage arrondi à l'entier le plus proche, en calcul entier."""
+    return (200 * partie + total) // (2 * total) if total else 0
+
+
+def _euros(cents: int) -> str:
+    """64402615 → « 644 026 € » (arrondi à l'euro, calcul entier)."""
+    return f"{(cents + 50) // 100:,} €".replace(",", "\u202f")
+
+
+def _chiffre(indicateur: str, libelle: str, valeur, unite: str) -> dict:
+    return {"indicateur": indicateur, "libelle": libelle, "valeur": valeur, "unite": unite}
+
+
+def _colonnes(d: dict) -> list[dict]:
+    """Les trois colonnes de l'écran direction ; chaque nombre vient des indicateurs calculés ci-dessus."""
+    fuite_, lundi = d["fuite"], d["a_facturer_lundi"]
+    lyon = fuite_["par_agence"].get("Vénissieux", {"montant_cents": 0, "taux_a_facturer": 0})
+    paris = fuite_["par_agence"].get("Gennevilliers", {"taux_a_facturer": 0})
+    debut, seuil = date.fromisoformat(fuite_["debut"]), date.fromisoformat(fuite_["seuil"])
+    mois = (seuil.year - debut.year) * 12 + seuil.month - debut.month
+    limites = sorted(l["date_limite"] for l in d["_lignes_lundi"])
+    taux = d["taux_auto"]
+    return [
+        {"titre": "Où on perd de l'argent",
+         "principal": _chiffre("fuite", "jamais facturé", fuite_["montant_cents"], "cents"),
+         "phrase": f"d'interventions jamais facturées en {mois} mois, dont {_euros(lyon['montant_cents'])} à Lyon "
+                   f"({round(100 * lyon['taux_a_facturer'])} % des interventions terminées). "
+                   f"À Paris : {round(100 * paris['taux_a_facturer'])} %.",
+         "secondaires": [
+             _chiffre("factures_a_tort", "Factures émises alors que le contrat couvrait tout",
+                      d["factures_a_tort"]["montant_cents"], "cents"),
+             _chiffre("garanties", "Pièces sous garantie encore réclamables", d["garanties"]["montant_cents"], "cents"),
+         ]},
+        {"titre": "Ce qu'on change lundi",
+         "principal": _chiffre("a_facturer_lundi", "encore facturable", lundi["montant_cents"], "cents"),
+         "phrase": f"encore facturables : {lundi['nb_lignes']} interventions terminées depuis moins de six semaines"
+                   + (f", la plus urgente au plus tard le {date.fromisoformat(limites[0]).strftime('%d/%m/%Y')}."
+                      if limites else "."),
+         "secondaires": [
+             _chiffre("attente_piece", "Visites de la semaine en attente de pièce", d["attente_piece"]["valeur"], "nombre"),
+             _chiffre("fluides", "Machines lyonnaises sans charge de fluide connue",
+                      d["fluides"]["par_agence"].get("Vénissieux", 0), "nombre"),
+         ]},
+        {"titre": "Ce que l'IA absorbe",
+         "principal": _chiffre("taux_auto", "décisions prises seules",
+                               None if taux is None else round(100 * taux), "pourcent"),
+         "phrase": "des décisions prises seules ; les autres attendent un clic, preuve à l'appui." if taux is not None
+                   else "Aucun bon dicté pour l'instant : le taux apparaît dès le premier bon.",
+         "secondaires": [
+             _chiffre("bons", "Bons dictés depuis la mise en ligne", d["ia"]["bons"], "nombre"),
+             _chiffre("charges", "Charges de fluide lues sur le terrain", d["ia"]["charges_lues"], "nombre"),
+         ]},
+    ]
+
+
+def direction(con, index, jour: date) -> dict:
+    """GET /api/direction : les clés de CONTRAT-API, les chiffres en plus, et les colonnes de l'écran."""
+    calcules = calculer(con, index, jour)
+    lot = lot_du_jour(con, index, jour, attendre=False)
+    en_direct = ia()
+    if lot:
+        resume_lot = {k: v for k, v in lot.items() if k not in ("bons", "ecarts")}
+        resume_lot.update(indicateur="lot_controle", bons=lot["n"], exacts_pct=_pourcent(lot["exacts"], lot["n"]),
+                          nb_ecarts=len(lot["ecarts"]))
+    else:                                            # calcul en cours (modèle) : on le dit, sans chiffre inventé
+        resume_lot = {"indicateur": "lot_controle", "mode": llm.mode(), "bons": 50, "exacts_pct": None,
+                      "en_cours": True}
+    sortie = {"date_donnees": jour.isoformat(), **{nom: chiffres for nom, (chiffres, _) in calcules.items()},
+              "taux_auto": en_direct["taux_auto"], "ia": en_direct, "lot_controle": resume_lot}
+    sortie["colonnes"] = _colonnes({**sortie, "_lignes_lundi": calcules["a_facturer_lundi"][1]})
+    return sortie
+
+
 def details(con, index, jour: date, indicateur: str, page: int, taille: int) -> dict:
-    """Les lignes sources d'un indicateur, page par page (MES-1.4). KeyError si l'indicateur n'existe pas."""
-    lignes = calculer(con, index, jour)[indicateur][1]
+    """Les lignes sources d'un chiffre, page par page, avec le titre et les colonnes du tableau (MES-1.4).
+    KeyError si l'indicateur n'existe pas."""
+    titre, colonnes = TABLEAUX[indicateur]
+    if indicateur in EN_DIRECT:
+        lignes = _details_en_direct(indicateur)
+    elif indicateur == "lot_controle":
+        lignes = lot_du_jour(con, index, jour)["bons"]
+    else:
+        lignes = calculer(con, index, jour)[indicateur][1]
     debut = (page - 1) * taille
-    return {"indicateur": indicateur, "page": page, "taille": taille, "total": len(lignes),
-            "lignes": lignes[debut:debut + taille]}
+    return {"indicateur": indicateur, "titre": titre,
+            "colonnes": [{"cle": c, "libelle": l, "type": t} for c, l, t in colonnes],
+            "page": page, "taille": taille, "total": len(lignes), "lignes": lignes[debut:debut + taille]}
