@@ -139,7 +139,7 @@ FAMILLES = [
 
 # Résultat, du plus fort au plus faible : une pièce qui manque l'emporte sur « ça marche ».
 RESULTATS = [
-    ("piece_a_commander", r"il me manquait[^,.;]*|manquait|[àa] commander|\bcder\b|pas dans le v[ée]hicule"
+    ("piece_a_commander", r"il (?:me |nous )?manquait[^,.;]*|manquait|il (?:me |nous )?manque (?!rien|plus rien|pas)[^,.;]*|[àa] commander|\bcder\b|pas dans le v[ée]hicule"
                           r"|pas dans le camion|pas en stock|j'en avais pas"),
     ("devis_a_faire", r"devis"),
     ("non_resolu", r"pas trouv[ée] la cause|pas trouv[ée]|non r[ée]solu|pas r[ée]solu|diag incomplet"
@@ -147,7 +147,7 @@ RESULTATS = [
     ("resolu", r"[çc]a marche|c['’ ]?est reparti|tout est (?:ok|bon)|(?<!ne )fonctionne(?! plus)|r[ée]solu|\bok\b"),
 ]
 # « Besoin pompe POMPE-POL-100, non dispo » (bons lyonnais réels) : la pièce manque, elle n'est pas posée.
-MANQUE = (r"manquai|[àa] commander|\bcder\b|pas dans le v[ée]hicule|pas dans le camion|pas en stock|j'en avais pas"
+MANQUE = (r"manquai|\bil (?:me |nous )?manque (?!rien|plus rien|pas)|[àa] commander|\bcder\b|pas dans le v[ée]hicule|pas dans le camion|pas en stock|j'en avais pas"
           r"|non dispo|\bbesoin\b")
 POSE = r"chang[ée]|remplac|pos[ée]|\bmis\b|install|remis"
 RETOUR = r"repasser|je repasse|revisite|revenir|retour [àa] planifier"

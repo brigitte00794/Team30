@@ -27,7 +27,7 @@
 | **155 parts** replaced under warranty with no claim on file: about **€37k**. | `pieces_utilisees.csv`, `garanties_constructeur.csv`, warranty memo |
 | **34 %** of repairs need a return visit, in Lyon and in Paris alike. | Interventions, both branches |
 
-**The warranty everyone forgot.** On 8 October, a Paris technician replaced the compressor of a one-year-old Glacéo cabinet at Maison Événements Gare 58 (job `INT-IDF-2026-18888`). The part is under a 24-month warranty. No claim was ever filed, although Paris already has a field app. Brévane can still recover **€567.30**, until 7 December. Our code finds **16 such parts, worth €4,040.64**, still claimable on the 1 December data.
+**The warranty everyone forgot.** On 8 October, a Paris technician replaced the compressor of a one-year-old Glacéo cabinet at Maison Événements Gare 58 (job `INT-IDF-2026-18888`). The part is under a 24-month warranty. No claim was ever filed, although Paris already has a field app. Brévane can still recover **€567.30**, until 7 December. Our code finds **18 such parts in Paris and Lyon, worth €4,722.50**, still claimable on the 1 December data.
 
 **The trap we nearly fell into.** A quick join says that 26 to 30 % of Lyon jobs were never invoiced. That is wrong: 1,721 Lyon invoices carry no job number. We matched 1,652 of them by exact amount before counting anything.
 

@@ -94,6 +94,13 @@ def _decimal(texte: str | None) -> Decimal | None:
         return None
 
 
+def date_parc(colonne: str) -> str:
+    """SQL : Paris écrit 2025-09-05, Lyon 05/09/2025 ou 05/09/25 (que TRY_CAST lirait comme l'an 5)."""
+    return (f"CASE WHEN {colonne} LIKE '__/__/__' THEN try_strptime({colonne}, '%d/%m/%y')::DATE "
+            f"WHEN {colonne} LIKE '%/%' THEN try_strptime({colonne}, '%d/%m/%Y')::DATE "
+            f"ELSE TRY_CAST({colonne} AS DATE) END")
+
+
 def construire_index(con) -> Index:
     index = Index()
     for ref, nom, enseigne, ville, agence in con.execute(
@@ -107,10 +114,10 @@ def construire_index(con) -> Index:
         index.noms_par_agence.setdefault(agence, {})[ref] = index.noms[ref]
 
     for ligne in con.execute(
-        """SELECT equipement_id, client_ref, agence, type, marque, modele, localisation,
-                  nullif(trim(fluide), ''), charge_kg, TRY_CAST(date_mise_en_service AS DATE),
+        f"""SELECT equipement_id, client_ref, agence, type, marque, modele, localisation,
+                  nullif(trim(fluide), ''), charge_kg, {date_parc('date_mise_en_service')},
                   nullif(trim(contrat_id), ''), nullif(trim(numero_serie), ''),
-                  TRY_CAST(dernier_controle_etancheite AS DATE)
+                  {date_parc('dernier_controle_etancheite')}
            FROM parc"""
     ).fetchall():
         (eq, client_ref, agence, type_, marque, modele, localisation, fluide, charge, mise_en_service, contrat,
