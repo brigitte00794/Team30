@@ -99,6 +99,10 @@ def traiter(bon: Bon, resolution: Resolution | None, jour: date, trop_de_questio
                 and resolution is not None and resolution.type_intervention in ("depannage", "revisite")):
             maj["issue"] = "a_valider"
             maj["motif"] = decision.motif + " — À valider : le technicien n'a pas dit si c'est réparé."
+        # Plus d'une journée de travail sur place : la facture attend qu'un humain lise l'explication.
+        if decision.type == "facture" and decision.issue == "valide" and (bon.duree_sur_site_min or 0) > 8 * 60:
+            maj["issue"] = "a_valider"
+            maj["motif"] = maj.get("motif", decision.motif) + " — À valider : plus de 8 h sur place."
         maj["statut"] = "auto" if maj.get("issue", decision.issue) == "valide" else "en_attente"
         finales.append(decision.model_copy(update=maj))
     return finales

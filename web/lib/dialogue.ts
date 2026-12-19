@@ -2,7 +2,7 @@
 // sans ce contrôle, le serveur chercherait un client qui ressemble à ce mot et préparerait une facture.
 // Les questions arrivent une par une, et les réponses complètent le récit du technicien.
 
-export type Champ = "client" | "travail" | "duree" | "resultat";
+export type Champ = "client" | "travail" | "duree" | "depassement" | "resultat";
 
 const simple = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’]/g, "'").toLowerCase();
 
@@ -21,6 +21,18 @@ const NOM_PROPRE = /[a-zàâçéèêëîïôûùü,]\s+(?!(?:Polarys|Glac[ée]o|
 export const estVide = (texte: string) => simple(texte).replace(POLITESSE, "").replace(/[^a-z0-9]/g, "").length < 4;
 
 /** Ce qu'il manque pour écrire le bon, dans l'ordre où on le demande. */
+/** Au-delà d'une journée de travail, le technicien explique pourquoi avant que la facture parte. */
+export const HEURES_MAX = 8;
+const DEPASSEMENT_DIT = /depassement d'horaire/;
+const DUREE_EN_HEURES = /(?<!(?:à|vers|dès) )\b(\d{1,3})\s*h(?:eures?)?(?:\s*\d{1,2})?\b(?:\s*sur place)?/gi;
+
+/** Les heures entières annoncées dans le bon (« 24h sur place » → 24), ou 0. Une heure d'arrivée (« à 14h ») ne compte pas. */
+export function heuresDites(texte: string): number {
+  return Math.max(0, ...[...texte.matchAll(DUREE_EN_HEURES)].map((m) => Number(m[1])));
+}
+/** Le technicien s'est trompé d'heures : on retire la durée, elle sera redemandée. */
+export const sansDuree = (texte: string) => texte.replace(DUREE_EN_HEURES, "").replace(/,\s*([.,]|$)/g, "$1").trim();
+
 export function manques(texte: string, clientConnu: boolean): Champ[] {
   if (estVide(texte)) return clientConnu ? ["travail", "duree", "resultat"] : ["client", "travail", "duree", "resultat"];
   const t = simple(texte);
@@ -29,6 +41,7 @@ export function manques(texte: string, clientConnu: boolean): Champ[] {
   if (!TRAVAIL.test(t)) liste.push("travail");
   if (ABSENT.test(t)) return liste; // personne sur place : ni durée ni résultat à demander
   if (!DUREE.test(t)) liste.push("duree");
+  else if (heuresDites(texte) > HEURES_MAX && !DEPASSEMENT_DIT.test(t)) liste.push("depassement");
   if (!RESULTAT.test(t.replace(EN_PANNE, ""))) liste.push("resultat");
   return liste;
 }
@@ -37,6 +50,7 @@ export const QUESTIONS: Record<Champ, { texte: string; relance: string; choix: s
   client: { texte: "Vous étiez chez quel client ?", relance: "Je n'ai pas compris le client. Dites juste son nom, par exemple « Le Comptoir du Coin Gare 48 ».", choix: [] },
   travail: { texte: "Qu'avez-vous fait, et sur quelle machine ?", relance: "Je n'ai pas compris le travail. Par exemple : « J'ai changé la pompe du lave-vaisselle ».", choix: ["Le client était absent"] },
   duree: { texte: "Combien de temps êtes-vous resté sur place ?", relance: "Je n'ai pas compris le temps. Par exemple : « 1 h 20 » ou « 45 minutes ».", choix: ["30 minutes", "1 heure", "1 h 30", "2 heures"] },
+  depassement: { texte: "C'est plus qu'une journée de travail. Pourquoi ce dépassement d'horaire ?", relance: "Dites-moi la raison en quelques mots. Par exemple : « Panne complexe ».", choix: ["Panne complexe", "Attente sur place", "Plusieurs techniciens", "Je me suis trompé d'heures"] },
   resultat: { texte: "Et maintenant, ça marche ?", relance: "Dites-moi si la machine est réparée, ou ce qu'il manque.", choix: ["Oui, c'est réparé", "Il manque une pièce", "Non, toujours en panne", "Il faut un devis"] },
 };
 
@@ -57,6 +71,7 @@ export function phraseReponse(champ: Champ, reponse: string): string | null {
     return DUREE.test(t) ? `${r} sur place.` : null;
   }
   if (estVide(r)) return null;
+  if (champ === "depassement") return `Dépassement d'horaire : ${r.charAt(0).toLowerCase()}${r.slice(1)}.`;
   if (champ === "client") return /^(?:chez|au|a l|je (?:suis|sors|etais))\b/.test(t) ? `${r}.` : `Chez ${r}.`;
   return TRAVAIL.test(t) ? `${r}.` : null;
 }

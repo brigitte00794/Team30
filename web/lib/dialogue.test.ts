@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { estVide, manques, phraseReponse, recit } from "./dialogue.ts";
+import { estVide, heuresDites, sansDuree, manques, phraseReponse, recit } from "./dialogue.ts";
 
 test("une salutation n'est pas un bon", () => {
   for (const t of ["bonjour", "Bonjour !", "salut ça va", "allo allo", "ok merci", "test", "euh"]) assert.ok(estVide(t), t);
@@ -45,4 +45,14 @@ test("un client dicté sans majuscules n'est pas redemandé", () => {
     assert.deepEqual(manques(debut + suite, false), []);
   }
   assert.deepEqual(manques("je suis passé, j'ai réparé le four, ça marche, 1 heure", false), ["client"]);
+});
+
+test("24 h sur place : Dicte demande pourquoi, une seule fois", () => {
+  const bon = "Je sors du Comptoir du Coin Gare 48. J'ai changé le régulateur. C'est reparti, 24h sur place.";
+  assert.deepEqual(manques(bon, false), ["depassement"]);
+  assert.deepEqual(manques(`${bon} ${phraseReponse("depassement", "Panne complexe")}`, false), []);
+  assert.deepEqual(manques(sansDuree(bon), false), ["duree"]);
+  assert.deepEqual(manques(bon.replace("24h", "3h"), false), []);
+  assert.deepEqual(manques(bon.replace("24h", "8 h"), false), []);
+  assert.equal(heuresDites("Arrivé à 14h, 1 h 20 sur place"), 1);
 });

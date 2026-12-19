@@ -1,7 +1,7 @@
 """Une même pièce lue deux fois n'est facturée et réclamée qu'une fois (doublon vu en ligne sur un compresseur)."""
 from types import SimpleNamespace as N
 
-from app.retrouver import pieces_distinctes
+from backend.app.retrouver import pieces_distinctes
 
 
 def _p(ref, manquante=False, mention="compresseur"):

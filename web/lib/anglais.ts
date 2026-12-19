@@ -58,6 +58,8 @@ const MOTS: Record<string, string> = {
   "Sans le client, je ne décide rien. Touchez « Corriger » et ajoutez son nom, ou le bureau s'en chargera.": "Without the customer, I decide nothing. Tap “Correct” and add the name, or the office will handle it.",
   "Bonjour ! Racontez-moi votre intervention.": "Hello! Tell me about the job.", "Merci. Il me manque une information.": "Thank you. I need one more detail.",
   "Vous étiez chez quel client ?": "Which customer were you at?", "Qu'avez-vous fait, et sur quelle machine ?": "What did you do, and on which machine?",
+  "C'est plus qu'une journée de travail. Pourquoi ce dépassement d'horaire ?": "That is more than a working day. Why so many hours?", "Dites-moi la raison en quelques mots. Par exemple : « Panne complexe ».": "Give me the reason in a few words. For example: “Panne complexe” (complex fault).",
+  "Panne complexe": "Complex fault", "Attente sur place": "Waiting on site", "Plusieurs techniciens": "Several technicians", "Je me suis trompé d'heures": "I got the hours wrong",
   "Combien de temps êtes-vous resté sur place ?": "How long were you on site?", "Et maintenant, ça marche ?": "Does it work now?",
   "Je n'ai pas compris le client. Dites juste son nom, par exemple « Le Comptoir du Coin Gare 48 ».": "I did not catch the customer. Just say the name, for example “Le Comptoir du Coin Gare 48”.",
   "Je n'ai pas compris le travail. Par exemple : « J'ai changé la pompe du lave-vaisselle ».": "I did not catch the work done. For example: “I replaced the dishwasher pump”.",

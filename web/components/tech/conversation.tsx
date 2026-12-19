@@ -10,7 +10,7 @@ import { Guide } from "@/components/tech/guide";
 import { Compris } from "@/components/tech/compris";
 import { TexteCite } from "@/components/texte-cite";
 import { annulerBon, AUJOURDHUI, envoyerBon, repondre } from "@/lib/api";
-import { type Champ, manques, phraseReponse, QUESTIONS, recit } from "@/lib/dialogue";
+import { type Champ, manques, phraseReponse, QUESTIONS, recit, sansDuree } from "@/lib/dialogue";
 import { auteurDeLExemple, CAS_GARANTIE, EXEMPLES } from "@/lib/exemples";
 import { jourCourt, trierDecisions } from "@/lib/format";
 import type { Question as TypeQuestion, ReponseBon, Technicien, Visite } from "@/lib/types";
@@ -106,7 +106,8 @@ export function Conversation({
     if (dictee.ecoute) dictee.arreter();
     setErreur("");
     let suite = [...morceaux, t];
-    if (attendu) {
+    if (attendu === "depassement" && /tromp|erreur/i.test(t)) suite = morceaux.map(sansDuree); // on redemande le temps
+    else if (attendu) {
       // Il a pu répondre à autre chose, ou à tout d'un coup : on regarde d'abord si le récit avance.
       const phrase = phraseReponse(attendu, t);
       const avance = manques(recit(suite), visite !== null).length < manques(recit(morceaux), visite !== null).length;
