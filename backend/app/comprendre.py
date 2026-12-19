@@ -70,6 +70,8 @@ Règles :
   « 1 h 20 » ou « une heure vingt » = 80 minutes, « trois quarts d'heure » = 45 minutes.
 - pieces : chaque pièce citée, avec sa référence si elle est dite (ex. COMP-KAL-114) ; "manquante": true si le
   technicien ne l'avait pas (« il me manquait le joint », « à commander »).
+- Une pièce changée, remplacée ou posée (« j'ai changé la pompe ») va AUSSI dans pieces, avec "manquante": false,
+  même si elle est déjà décrite dans travaux : c'est elle qu'on facture et qu'on réclame en garantie.
 - duree_sur_site_min : le temps passé sur place, pas la durée d'un essai (« T° ok après 40 min » n'en est pas une).
 - charge_kg et fluide : seulement s'ils sont lus sur la plaque de la machine, pas un appoint de fluide.
 - Ne donne jamais de prix, de montant, de décision ni de date. Laisse vide ce qui n'est pas dit."""
@@ -237,10 +239,50 @@ def _pieces(texte: str, resultat: str | None) -> list[PieceLue]:
     for position, mention, _famille in sorted(trouvees):
         debut, fin = next((a, b) for a, b in _propositions(texte) if a <= position <= b)
         proposition = texte[debut:fin]
-        manquante = bool(_chercher(MANQUE, proposition)) or (
-            resultat == "piece_a_commander" and not _chercher(POSE, proposition))
+        # « J'ai changé la pompe, […], il me manquait le joint » : le bout de phrase de la pièce décide d'abord.
+        bout = _bout_de_phrase(texte, position, debut, fin)
+        if _chercher(MANQUE, bout):
+            manquante = True
+        elif _chercher(POSE, bout):
+            manquante = False
+        else:
+            manquante = bool(_chercher(MANQUE, proposition)) or (
+                resultat == "piece_a_commander" and not _chercher(POSE, proposition))
         pieces.append(PieceLue(mention=mention, quantite=1, manquante=manquante))
     return pieces
+
+
+def _bout_de_phrase(texte: str, position: int, debut: int, fin: int) -> str:
+    """Le morceau entre deux virgules (dans la proposition) où la pièce est dite."""
+    gauche = texte.rfind(",", debut, position)
+    droite = texte.find(",", position, fin)
+    return texte[gauche + 1 if gauche >= 0 else debut:droite if droite >= 0 else fin]
+
+
+def _familles(mention: str) -> set[str]:
+    """Familles du catalogue d'une mention : préfixe de la référence, ou mot du technicien."""
+    if m := REF_PIECE.search(mention):
+        return {m.group(0).split("-")[0]}
+    return {f for motif, famille in FAMILLES if re.search(rf"\b(?:{motif})\b", mention, re.I)
+            for f in famille.split("|")}
+
+
+def completer_pieces(lecture: Lecture, texte: str) -> Lecture:
+    """Filet sous le modèle : une pièce que le technicien dit avoir changée (ou qui lui manquait) et que le
+    modèle a oubliée est ajoutée, telle que les règles la lisent. Seulement les pièces liées à un verbe d'action
+    dans leur bout de phrase : « charge de fluide sur la plaque » n'ajoute pas de recharge."""
+    deja = set().union(*(_familles(p.mention) for p in lecture.pieces)) if lecture.pieces else set()
+    ajouts = []
+    for piece in _pieces(texte, lecture.resultat):
+        familles = _familles(piece.mention)
+        if not familles or familles & deja or "FLUID" in familles:
+            continue
+        position = re.search(re.escape(piece.mention), texte, re.I).start()   # mention tirée du texte même
+        debut, fin = next((a, b) for a, b in _propositions(texte) if a <= position <= b)
+        if _chercher(f"{POSE}|{MANQUE}", _bout_de_phrase(texte, position, debut, fin)):
+            ajouts.append(piece)
+            deja |= familles
+    return lecture.model_copy(update={"pieces": lecture.pieces + ajouts}) if ajouts else lecture
 
 
 def lire_par_regles(texte: str) -> Lecture:
@@ -286,7 +328,7 @@ def comprendre(texte: str) -> Lecture:
     if lecture is None:
         lecture = lire_par_regles(texte)
     else:
-        lecture = lecture.model_copy(update={"source": "modele"})
+        lecture = completer_pieces(lecture.model_copy(update={"source": "modele"}), texte)
     return verifier_citations(lecture, texte)
 
 
