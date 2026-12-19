@@ -181,3 +181,114 @@ def test_p3_montant_achat_plus_65_euros_et_exclusion_doublon():
     assert decider_garantie(
         bon, res, jour, reclamations_existantes=lambda b_id, ref: (b_id, ref) in doublons
     ) == []
+
+
+# --- Tâche 2.1 : Brouillon par fabricant, date limite +60 j, Inoxa, issue bloquée --------------------
+
+
+def test_gar_2_1_et_2_2_brouillon_date_limite_et_pieces_manquantes():
+    jour = date(2026, 12, 1)
+
+    # Glacéo complet (numéro de série + photo de la plaque) → valide + brouillon complet + limite +60 j
+    bon_ok, res_ok = _cas_garantie(
+        marque_machine="Glacéo",
+        date_mes=date(2025, 6, 15),
+        date_bon=date(2026, 11, 20),
+        numero_serie="SN-GLA-2025",
+        photo_plaque=True,
+    )
+    dec_ok = decider_garantie(bon_ok, res_ok, jour)[0]
+    assert dec_ok.issue == "valide"
+    assert dec_ok.brouillon is not None
+    # Date limite = 2026-11-20 + 60 jours = 2027-01-19
+    assert "2027-01-19" in dec_ok.brouillon
+    assert "SN-GLA-2025" in dec_ok.brouillon
+    assert "GL-400" in dec_ok.brouillon
+    assert "POMPE-GLA-101" in dec_ok.brouillon
+    assert "177,00 € HT" in dec_ok.brouillon
+    assert "photo de la plaque" in dec_ok.brouillon.lower()
+
+    # Glacéo sans photo de plaque → a_valider
+    bon_sp, res_sp = _cas_garantie(marque_machine="Glacéo", photo_plaque=False)
+    dec_sp = decider_garantie(bon_sp, res_sp, jour)[0]
+    assert dec_sp.issue == "a_valider"
+    assert "plaque" in dec_sp.motif.lower()
+
+    # Frigonord sans numéro de série → a_valider + canal courriel distributeur
+    p_fri = PieceResolue(
+        ref="RESIS-FRI-100",
+        libelle="Résistance dégivrage Frigonord",
+        famille="RESIS",
+        marque="Frigonord",
+        prix_achat_cents=7400,
+        prix_vente_cents=14800,
+        confiance=0.95,
+    )
+    bon_sn, res_sn = _cas_garantie(
+        marque_machine="Frigonord",
+        date_mes=date(2026, 4, 1),
+        numero_serie="",
+        pieces=[p_fri],
+    )
+    dec_sn = decider_garantie(bon_sn, res_sn, jour)[0]
+    assert dec_sn.issue == "a_valider"
+    assert "numéro de série" in dec_sn.motif.lower()
+    assert dec_sn.brouillon is not None and "distributeur" in dec_sn.brouillon.lower()
+
+    # Vulcane → mentionne le retour de la pièce défectueuse dans le brouillon
+    p_vul = PieceResolue(
+        ref="ELECV-VUL-100",
+        libelle="Électrovanne Vulcane",
+        famille="ELECV",
+        marque="Vulcane",
+        prix_achat_cents=9500,
+        prix_vente_cents=19000,
+        confiance=0.95,
+    )
+    bon_vul, res_vul = _cas_garantie(
+        marque_machine="Vulcane",
+        date_mes=date(2025, 5, 1),
+        pieces=[p_vul],
+    )
+    dec_vul = decider_garantie(bon_vul, res_vul, jour)[0]
+    assert dec_vul.brouillon is not None and "retour de la pièce" in dec_vul.brouillon.lower()
+
+
+def test_gar_2_3_alerte_identifiants_portail_inoxa_perdus():
+    jour = date(2026, 12, 1)
+    p_ino = PieceResolue(
+        ref="VEVAP-INO-100",
+        libelle="Ventilateur Inoxa",
+        famille="VEVAP",
+        marque="Inoxa",
+        prix_achat_cents=8200,
+        prix_vente_cents=16400,
+        confiance=0.95,
+    )
+    bon_ino, res_ino = _cas_garantie(
+        marque_machine="Inoxa",
+        date_mes=date(2026, 3, 10),
+        numero_serie="SN-INO-777",
+        pieces=[p_ino],
+    )
+    dec_ino = decider_garantie(bon_ino, res_ino, jour)[0]
+    assert dec_ino.issue == "a_valider"
+    assert "inoxa" in dec_ino.motif.lower()
+    assert "identifiants" in dec_ino.motif.lower() and "2024" in dec_ino.motif
+    assert dec_ino.brouillon is not None and "2024" in dec_ino.brouillon
+
+
+def test_gar_2_4_bloque_apres_60_jours_avec_clause():
+    jour = date(2026, 12, 1)
+
+    # Exactement 60 jours (2026-10-02 → 2026-12-01) : encore dans les délais
+    bon_60, res_60 = _cas_garantie(date_mes=date(2025, 6, 1), date_bon=date(2026, 10, 2))
+    dec_60 = decider_garantie(bon_60, res_60, jour)[0]
+    assert dec_60.issue == "valide"
+
+    # 61 jours (2026-10-01 → 2026-12-01) : dépassé → bloque avec clause des 60 jours
+    bon_61, res_61 = _cas_garantie(date_mes=date(2025, 6, 1), date_bon=date(2026, 10, 1))
+    dec_61 = decider_garantie(bon_61, res_61, jour)[0]
+    assert dec_61.issue == "bloque"
+    assert dec_61.statut == "en_attente"
+    assert any("within 60 days" in c.texte for c in dec_61.clauses)

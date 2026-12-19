@@ -6,21 +6,24 @@ de python-dateutil hors requirements.txt.
 """
 import calendar
 from collections.abc import Callable, Collection
-from datetime import date
+from datetime import date, timedelta
 
-from backend.app.decisions.facture import formater_euros
+from backend.app.decisions.facture import SEUIL_CONFIANCE, formater_euros
 from backend.app.modeles import (
     Bon,
     Clause,
     Decision,
+    Issue,
     Ligne,
     MachineResolue,
     PieceResolue,
     Preuve,
     Resolution,
+    StatutDecision,
 )
 
 DOC_GARANTIES = "garanties_fabricants.md"
+DELAI_RECLAMATION_JOURS = 60
 
 DUREE_MOIS: dict[str, int] = {
     "Polarys": 24,
@@ -132,6 +135,50 @@ def _deja_reclamee(bon_id: str, ref_piece: str, existantes: ReclamationsExistant
     return (bon_id, ref_piece) in existantes
 
 
+def _pieces_jointes_canal(marque: str) -> str:
+    if marque == "Glacéo":
+        return "Formulaire PDF complété + photo de la plaque signalétique."
+    if marque == "Vulcane":
+        return "Formulaire PDF complété + bon de retour de la pièce défectueuse."
+    if marque == "Kalda":
+        return "Formulaire PDF complété par courriel."
+    if marque in ("Frigonord", "Thermaline"):
+        return "Courriel au distributeur mentionnant le numéro de série de l'équipement."
+    if marque == "Inoxa":
+        return (
+            "Saisie sur le portail distributeur Inoxa — attention : identifiants perdus "
+            "(détenus par Martine, salariée partie en 2024) ; demander une réinitialisation."
+        )
+    return "Saisie directe sur le portail en ligne constructeur (5 min)."
+
+
+def _construire_brouillon(
+    *,
+    marque: str,
+    machine: MachineResolue,
+    piece: PieceResolue,
+    date_bon: date,
+    date_limite: date,
+    montant_total_cents: int,
+) -> str:
+    modele = machine.modele or machine.libelle or machine.id or "À préciser"
+    serie = (machine.numero_serie or "").strip() or "À RENSEIGNER"
+    mes = machine.date_mise_en_service.isoformat() if machine.date_mise_en_service else "inconnue"
+    return (
+        f"Objet : Réclamation garantie constructeur {marque} — {piece.ref}\n"
+        f"Fabricant : {marque} ({CANAL[marque]})\n"
+        f"Modèle / équipement : {modele} ({machine.id or 'sans ID'})\n"
+        f"Numéro de série : {serie}\n"
+        f"Date de mise en service : {mes}\n"
+        f"Pièce remplacée : {piece.ref} — {piece.libelle or piece.ref} (x{piece.quantite})\n"
+        f"Date de remplacement : {date_bon.isoformat()}\n"
+        f"Date limite de dépôt (+60 j) : {date_limite.isoformat()}\n"
+        f"Montant réclamé : {formater_euros(montant_total_cents)} "
+        f"(achat pièce + forfait main-d'œuvre 65,00 € HT)\n"
+        f"Modalités & pièces jointes : {_pieces_jointes_canal(marque)}"
+    )
+
+
 def decider_garantie(
     bon: Bon,
     res: Resolution,
@@ -140,6 +187,7 @@ def decider_garantie(
 ) -> list[Decision]:
     """Produit une décision de réclamation garantie par pièce éligible non encore réclamée."""
     date_bon = res.date or date.fromisoformat(bon.date)
+    date_limite = date_bon + timedelta(days=DELAI_RECLAMATION_JOURS)
     sorties: list[Decision] = []
 
     for idx, piece in enumerate(res.pieces, start=1):
@@ -184,21 +232,73 @@ def decider_garantie(
                 cle=piece.ref,
                 valeur=f"Prix d'achat {formater_euros(piece.prix_achat_cents)}",
             ),
+            Preuve(
+                source=DOC_GARANTIES,
+                cle="date_limite",
+                valeur=date_limite.isoformat(),
+            ),
         ]
+
+        brouillon = _construire_brouillon(
+            marque=marque,
+            machine=res.machine,
+            piece=piece,
+            date_bon=date_bon,
+            date_limite=date_limite,
+            montant_total_cents=montant_total,
+        )
+
+        if jour > date_limite:
+            issue: Issue = "bloque"
+            statut: StatutDecision = "en_attente"
+            titre = f"Garantie {marque} hors délai (> 60 jours)"
+            motif = (
+                f"Réclamation {marque} pour {piece.ref} bloquée : la date limite du "
+                f"{date_limite.isoformat()} (60 jours après remplacement) est dépassée."
+            )
+        else:
+            alertes: list[str] = []
+            if not (res.machine.numero_serie or "").strip():
+                alertes.append("numéro de série manquant")
+            if "photo de la plaque" in CANAL[marque] and not res.machine.photo_plaque:
+                alertes.append("photo de la plaque manquante")
+            if marque == "Inoxa":
+                alertes.append(
+                    "identifiants du portail Inoxa non connus (détenus par Martine, partie en 2024)"
+                )
+            if res.machine.confiance < SEUIL_CONFIANCE or piece.confiance < SEUIL_CONFIANCE:
+                alertes.append("machine ou pièce à confirmer")
+
+            titre = f"Réclamer garantie {marque} ({formater_euros(montant_total)})"
+            if alertes:
+                issue = "a_valider"
+                statut = "en_attente"
+                motif = (
+                    f"Garantie {marque} réclamable ({formater_euros(montant_total)}, limite "
+                    f"{date_limite.isoformat()}) — à compléter : {', '.join(alertes)}."
+                )
+            else:
+                issue = "valide"
+                statut = "auto"
+                motif = (
+                    f"Pièce {piece.ref} sous garantie {marque} ({DUREE_MOIS[marque]} mois) : "
+                    f"réclamer {formater_euros(montant_total)} avant le {date_limite.isoformat()}."
+                )
 
         sorties.append(
             Decision(
                 id=f"DEC-GAR-{bon.id}-{idx}",
                 bon_id=bon.id,
                 type="garantie",
-                issue="valide",
-                titre=f"Réclamer garantie {marque} ({formater_euros(montant_total)})",
+                issue=issue,
+                titre=titre,
                 montant_cents=montant_total,
                 lignes=lignes,
-                motif=f"Pièce {piece.ref} sous garantie {marque} ({DUREE_MOIS[marque]} mois) : réclamer {formater_euros(montant_total)}.",
+                motif=motif,
                 clauses=[clause_fab, CLAUSE_REMBOURSEMENT, CLAUSE_DELAI_60J],
                 preuves=preuves,
-                statut="auto",
+                brouillon=brouillon,
+                statut=statut,
             )
         )
 
