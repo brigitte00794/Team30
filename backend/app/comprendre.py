@@ -278,7 +278,15 @@ def completer_pieces(lecture: Lecture, texte: str) -> Lecture:
     for p in lecture.pieces:
         dites = [r for r in references if r.split("-")[0] in _familles(p.mention)]
         precises.append(p if REF_PIECE.search(p.mention) or len(set(dites)) != 1 else p.model_copy(update={"mention": dites[0]}))
-    lecture = lecture.model_copy(update={"pieces": precises})
+    # Le modèle rend parfois la même pièce deux fois (« j'ai changé le compresseur » et « COMP-GLA-100 ») : une seule
+    # compte, sinon la facture et la garantie doublent (vu en ligne le 19/12 : 2 209,96 € au lieu de 1 190,48 €).
+    uniques: dict = {}
+    for p in precises:
+        m = REF_PIECE.search(p.mention)
+        cle = (m.group(0) if m else normaliser(p.mention), p.manquante)
+        if cle not in uniques or p.quantite > uniques[cle].quantite:
+            uniques[cle] = p
+    lecture = lecture.model_copy(update={"pieces": list(uniques.values())})
     deja = set().union(*(_familles(p.mention) for p in lecture.pieces)) if lecture.pieces else set()
     ajouts = []
     for piece in _pieces(texte, lecture.resultat):
@@ -336,7 +344,19 @@ def comprendre(texte: str) -> Lecture:
     if lecture is None:
         return verifier_citations(lire_par_regles(texte), texte)
     lecture = completer_pieces(lecture.model_copy(update={"source": "modele"}), texte)
-    return completer_duree(verifier_citations(lecture, texte), texte)
+    return completer_resultat(completer_duree(verifier_citations(lecture, texte), texte), texte)
+
+
+def completer_resultat(lecture: Lecture, texte: str) -> Lecture:
+    """Filet sous le modèle : « c'est reparti » dit mot à mot mais oublié par le modèle est repris des règles."""
+    if lecture.resultat is not None:
+        return lecture
+    for resultat, motif in RESULTATS:
+        if m := _chercher(motif, texte):
+            return lecture.model_copy(update={
+                "resultat": resultat,
+                "citations": lecture.citations + [CitationLue(champ="resultat", extrait=m.group(0))]})
+    return lecture
 
 
 def completer_duree(lecture: Lecture, texte: str) -> Lecture:
