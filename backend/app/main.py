@@ -10,11 +10,13 @@ from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from . import donnees, llm, retrouver, validation
+from slowapi.errors import RateLimitExceeded
+
+from . import donnees, limites, llm, retrouver, validation
 from .config import reglages
 
 journal = logging.getLogger("dicte")
@@ -46,6 +48,9 @@ async def demarrage(_app: FastAPI):
 
 
 app = FastAPI(title="Dicte", version=VERSION, lifespan=demarrage)
+# Limite de débit (SOC-2.2) : 20 bons par minute et par IP, au-delà 429.
+app.state.limiter = limites.limiteur
+app.add_exception_handler(RateLimitExceeded, limites.trop_de_requetes)
 
 
 def mode_modele() -> str:
@@ -108,7 +113,8 @@ class DemandeBon(BaseModel):
 
 
 @app.post("/api/bons")
-def creer_bon(demande: DemandeBon) -> dict:
+@limites.limiteur.limit(limites.LIMITE_BONS)   # request est requis par slowapi pour lire l'adresse
+def creer_bon(request: Request, demande: DemandeBon) -> dict:
     """Le technicien envoie son bon : {bon, questions, decisions} (CONTRAT-API, specs 02 à 10)."""
     if not demande.texte.strip():
         raise HTTPException(status_code=422, detail="Le texte du bon est vide")

@@ -14,7 +14,7 @@ Rôles : **S** Stéphane, **B** Brigitte. Priorité : **P1** indispensable, **P2
 - [x] 2.1 Configuration (`MODEL_API_KEY` en variable d'hébergeur), `.env.example` sans valeur
   - _Exigences : SOC-2.1_
   - 5 min · S · P1
-- [ ] 2.2 Limite de débit sur `/api/bons` et plafond de dépense, bascule en mode règles
+- [x] 2.2 Limite de débit sur `/api/bons` et plafond de dépense, bascule en mode règles
   - Test : 21 appels en une minute → 429 ; clé absente → `mode_modele: "regles"`
   - _Exigences : SOC-2.2, SOC-2.3_
   - 20 min · S · P2
