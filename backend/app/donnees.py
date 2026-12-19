@@ -3,6 +3,8 @@
 On lit les CSV bruts de data/ en texte (all_varchar) : rien n'est écrit dans data/.
 Les fichiers lyonnais (EBP) ont un séparateur « ; » et un BOM UTF-8, que DuckDB gère.
 """
+from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 import duckdb
@@ -132,3 +134,91 @@ def charger(dossier: Path = DOSSIER_DONNEES) -> duckdb.DuckDBPyConnection:
     for vue in VUES:
         con.execute(vue)
     return con
+
+
+# --- Contrat qui couvre une machine ou un client (DON-2.4) -----------------------------------------
+
+@dataclass(frozen=True)
+class Contrat:
+    id: str
+    formule: str              # Essentiel, Confort ou Premium
+    client_ref: str
+    date_debut: date
+    date_fin: date | None     # None : contrat en cours, sans date de fin
+    source: str               # « machine » (lien du parc) ou « client » (machine inconnue)
+
+
+def _contrat(con, filtre: str, valeur: str, jour: date, source: str) -> Contrat | None:
+    """Contrat qui correspond au filtre et qui est en vigueur le jour donné (début ≤ jour ≤ fin)."""
+    ligne = con.execute(
+        f"""SELECT contrat_id, formule, client_ref, CAST(date_debut AS DATE), CAST(nullif(date_fin, '') AS DATE)
+            FROM contrats
+            WHERE {filtre} = ? AND CAST(date_debut AS DATE) <= ?
+              AND (nullif(date_fin, '') IS NULL OR CAST(date_fin AS DATE) >= ?)""",
+        [valeur, jour, jour],
+    ).fetchone()
+    return Contrat(*ligne, source=source) if ligne else None
+
+
+def contrat_actif(con, client_ref: str | None, equipement_id: str | None, jour: date) -> Contrat | None:
+    """Contrat en vigueur pour cette machine, ou à défaut pour ce client, le jour donné.
+
+    Clause (conditions_contrats_2026.md) : « The contract covers the equipment linked to the contract
+    in the installed base file (contrat_id column). » Donc une machine connue du parc sans contrat
+    n'est pas couverte, même si son client a un contrat. Si la machine est inconnue (bon lyonnais
+    en texte libre), on prend le contrat du client : la résolution (spec 03) en baisse la confiance.
+    """
+    if equipement_id:
+        ligne = con.execute(
+            "SELECT nullif(trim(contrat_id), '') FROM parc WHERE equipement_id = ?", [equipement_id]
+        ).fetchone()
+        if ligne is not None:  # machine connue du parc : seul son propre contrat compte
+            return _contrat(con, "contrat_id", ligne[0], jour, "machine") if ligne[0] else None
+    if not client_ref:
+        return None
+    return _contrat(con, "client_ref", client_ref, jour, "client")
+
+
+# --- Technicien par matricule ou initiales + site (DON-2.5) ----------------------------------------
+
+@dataclass(frozen=True)
+class Technicien:
+    matricule: str
+    nom: str
+    initiales: str
+    agence: str               # Gennevilliers ou Vénissieux
+    poste: str
+
+
+# Postes qui interviennent chez les clients : les initiales des autres salariés ne comptent pas.
+POSTES_TERRAIN = (
+    "Technicien frigoriste",
+    "Technicien cuisine professionnelle",
+    "Monteur frigoriste installation",
+    "Chef d'équipe technique",
+)
+
+
+def technicien(con, cle: str, agence: str | None = None, jour: date | None = None) -> Technicien | None:
+    """Retrouve un technicien par matricule (« E104 ») ou par initiales (« RMA ») et agence.
+
+    Les initiales ne sont pas uniques, même dans une agence (DDE = E094 et E101 à Vénissieux).
+    S'il reste plusieurs candidats et qu'on connaît le jour, on garde celui qui travaillait ce jour-là
+    (planning_techniciens.csv). S'il en reste encore plusieurs, on ne devine pas : None.
+    """
+    cle = cle.strip().upper()
+    places = ", ".join("?" for _ in POSTES_TERRAIN)
+    lignes = con.execute(
+        f"""SELECT matricule, prenom || ' ' || nom, initiales, site, poste FROM salaries
+            WHERE poste IN ({places})
+              AND (matricule = ? OR (initiales = ? AND (CAST(? AS VARCHAR) IS NULL OR site = ?)))""",
+        [*POSTES_TERRAIN, cle, cle, agence, agence],
+    ).fetchall()
+    if len(lignes) > 1 and jour is not None:
+        au_travail = {
+            m for (m,) in con.execute(
+                "SELECT matricule FROM planning WHERE CAST(date AS DATE) = ? AND statut = 'travail'", [jour]
+            ).fetchall()
+        }
+        lignes = [l for l in lignes if l[0] in au_travail]
+    return Technicien(*lignes[0]) if len(lignes) == 1 else None

@@ -7,7 +7,7 @@
 - [x] 2.1 Vues `clients`, `interventions`, `factures` unifiées
   - _Exigences : DON-2.1, DON-2.2, DON-2.3_
   - 25 min · S · P1
-- [ ] 2.2 `contrat_actif()` et `technicien()` (initiales + site)
+- [x] 2.2 `contrat_actif()` et `technicien()` (initiales + site)
   - Test : un client lyonnais sous Confort à une date donnée ; deux techniciens aux mêmes initiales
   - _Exigences : DON-2.4, DON-2.5_
   - 20 min · S · P1
