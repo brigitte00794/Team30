@@ -13,6 +13,7 @@ from rapidfuzz import fuzz, process
 
 from . import donnees
 from .comprendre import FAMILLES, REF_PIECE, SEUIL_SUR, Lecture, PieceLue, _est_sur
+from .modeles import ClientResolu, ContratResolu, MachineResolue, PieceResolue, Preuve, Resolution
 
 # --- 1.1 Index de recherche, construit une fois au démarrage -------------------------------------
 
@@ -52,6 +53,8 @@ class Machine:
     date_mise_en_service: date | None
     contrat_id: str | None
     texte: str                       # type + marque + modèle + localisation, normalisés
+    numero_serie: str | None = None
+    dernier_controle: date | None = None   # dernier contrôle d'étanchéité (spec 07)
 
 
 @dataclass(frozen=True)
@@ -106,13 +109,15 @@ def construire_index(con) -> Index:
     for ligne in con.execute(
         """SELECT equipement_id, client_ref, agence, type, marque, modele, localisation,
                   nullif(trim(fluide), ''), charge_kg, TRY_CAST(date_mise_en_service AS DATE),
-                  nullif(trim(contrat_id), '')
+                  nullif(trim(contrat_id), ''), nullif(trim(numero_serie), ''),
+                  TRY_CAST(dernier_controle_etancheite AS DATE)
            FROM parc"""
     ).fetchall():
-        eq, client_ref, agence, type_, marque, modele, localisation, fluide, charge, mise_en_service, contrat = ligne
+        (eq, client_ref, agence, type_, marque, modele, localisation, fluide, charge, mise_en_service, contrat,
+         numero_serie, dernier_controle) = ligne
         texte = normaliser_nom(f"{type_} {marque} {modele} {localisation}")
         machine = Machine(eq, client_ref, agence, type_, marque, modele, localisation, fluide, _decimal(charge),
-                          mise_en_service, contrat, texte)
+                          mise_en_service, contrat, texte, numero_serie, dernier_controle)
         index.machines.setdefault(client_ref, []).append(machine)
         index._par_id[eq] = machine
 
@@ -311,10 +316,9 @@ class PieceRecherchee:
 
 @dataclass
 class Recherche:
-    """Ce que la spec 03 a retrouvé pour un bon.
+    """Ce que la recherche a trouvé pour un bon, avec tous les candidats (pour poser les questions).
 
-    PROVISOIRE : à la fusion de backend/app/modeles.py, retrouver() remplira l'objet Resolution de ce fichier
-    à partir de cette Recherche.
+    Les décisions ne lisent pas cet objet : elles lisent la Resolution de modeles.py (vers_resolution).
     """
     client: Candidat | None
     machine: Candidat | None
@@ -365,3 +369,122 @@ def rechercher(con, index: Index, lecture: Lecture, texte: str, technicien, jour
             pieces.append(PieceRecherchee(piece, candidats, choisir(candidats)))
     contrat = donnees.contrat_actif(con, client.ref if client else None, machine.ref if machine else None, jour)
     return Recherche(client, machine, pieces, contrat, clients, machines, lecture, visite)
+
+
+# --- 1.2 à 1.4 : la Resolution lue par les décisions (specs 04 à 09), avec ses preuves -------------
+
+def euros(cents: int) -> str:
+    """12345 → « 123,45 € » : calcul entier, jamais de float."""
+    return f"{cents // 100},{cents % 100:02d} €"
+
+
+def _meilleur_score(candidats: list[Candidat]) -> float:
+    return candidats[0].score if candidats else 0.0
+
+
+def _en_dict(candidats: list[Candidat]) -> list[dict]:
+    return [{"ref": c.ref, "libelle": c.libelle, "score": c.score} for c in candidats]
+
+
+def vers_resolution(recherche: Recherche, index: Index, technicien, jour: date) -> Resolution:
+    """Remplit la Resolution de modeles.py à partir de la Recherche (RES-1 à RES-3).
+
+    Un objet dont on n'est pas sûr reste vide (ref None) avec sa meilleure confiance : la décision qui en a
+    besoin passe alors « à valider » au lieu de deviner. Chaque objet retrouvé cite sa preuve (fichier, clé, valeur).
+    """
+    lecture, visite, preuves = recherche.lecture, recherche.visite, []
+    if visite:
+        preuves.append(Preuve(source="interventions_planifiees.csv", cle=visite.planif_id,
+                              valeur=f"visite « {visite.type} » du {jour.isoformat()} ({visite.creneau}) "
+                                     f"chez {visite.client_nom}, machine {visite.equipement_id}"))
+
+    # Client : la fiche du CRM de son agence (Sellsy à Paris, EBP à Lyon).
+    client = ClientResolu(confiance=_meilleur_score(recherche.candidats_clients))
+    if recherche.client:
+        fiche = index.clients[recherche.client.ref]
+        client = ClientResolu(ref=fiche.ref, nom=fiche.nom, enseigne=fiche.enseigne, ville=fiche.ville,
+                              confiance=recherche.client.score)
+        source = "clients_lyon_ebp.csv" if fiche.agence == "Vénissieux" else "clients_idf_sellsy.csv"
+        preuves.append(Preuve(source=source, cle=fiche.ref, valeur=libelle_client(index, fiche.ref)))
+
+    # Machine : la fiche du parc ; à Lyon, souvent hors parc, on garde la description du technicien (RES-2.2).
+    du_parc = index.machine(recherche.machine.ref) if recherche.machine else None
+    if du_parc:
+        m = du_parc
+        # Charge en fluide : celle du parc ; si elle manque, celle que le technicien a lue sur la plaque.
+        charge = m.charge_kg if m.charge_kg is not None else lecture.charge_kg
+        machine = MachineResolue(id=m.equipement_id, libelle=libelle_machine(m), type=m.type, marque=m.marque,
+                                 modele=m.modele, localisation=m.localisation,
+                                 date_mise_en_service=m.date_mise_en_service, numero_serie=m.numero_serie,
+                                 fluide=m.fluide or lecture.fluide, charge_kg=charge,
+                                 dernier_controle=m.dernier_controle, confiance=recherche.machine.score)
+        preuves.append(Preuve(source="parc_equipements.csv", cle=m.equipement_id,
+                              valeur=f"{m.type} {m.marque} {m.modele}, n° de série {m.numero_serie or '—'}, "
+                                     f"mise en service {m.date_mise_en_service or '—'}, "
+                                     f"fluide {m.fluide or 'aucun'}, charge {m.charge_kg if m.charge_kg is not None else 'non renseignée'}"))
+        if m.charge_kg is None and lecture.charge_kg is not None:
+            preuves.append(Preuve(source="bon dicté", cle=m.equipement_id,
+                                  valeur=f"charge lue sur la plaque : {lecture.charge_kg} kg"))
+    elif recherche.machine:     # machine de la visite absente du parc : on garde son identifiant
+        machine = MachineResolue(id=recherche.machine.ref, libelle=recherche.machine.libelle,
+                                 confiance=recherche.machine.score)
+    else:
+        machine = MachineResolue(libelle=lecture.machine_mention, fluide=lecture.fluide, charge_kg=lecture.charge_kg,
+                                 confiance=_meilleur_score(recherche.candidats_machines) if recherche.client else 0.0)
+
+    # Pièces : référence et prix du catalogue ; « manquante » = à commander, pas posée (donc pas facturée).
+    pieces = []
+    for p in recherche.pieces:
+        cat = index.catalogue.get(p.choix.ref) if p.choix else None
+        if cat:
+            pieces.append(PieceResolue(ref=cat.ref, libelle=cat.libelle, famille=cat.famille, marque=cat.marque,
+                                       prix_achat_cents=cat.prix_achat_cents, prix_vente_cents=cat.prix_vente_cents,
+                                       quantite=p.lue.quantite, manquante=p.lue.manquante, confiance=p.choix.score))
+            preuves.append(Preuve(source="catalogue_pieces.csv", cle=cat.ref,
+                                  valeur=f"{cat.libelle} — achat {euros(cat.prix_achat_cents)}, "
+                                         f"vente {euros(cat.prix_vente_cents)}"))
+        else:
+            pieces.append(PieceResolue(libelle=p.lue.mention, quantite=p.lue.quantite, manquante=p.lue.manquante,
+                                       confiance=_meilleur_score(p.candidats)))
+
+    # Contrat actif (spec 01). Il se lit sur le client, ou sur la machine si elle est au parc :
+    # il n'est donc jamais plus sûr qu'eux.
+    if not recherche.client:
+        confiance_contrat = 0.0
+    elif recherche.machine:
+        confiance_contrat = min(recherche.client.score, recherche.machine.score)
+    elif index.machines.get(recherche.client.ref):    # machine du parc pas tranchée : son contrat peut différer
+        confiance_contrat = min(recherche.client.score, _meilleur_score(recherche.candidats_machines))
+    else:                                              # client sans parc : c'est le contrat du client
+        confiance_contrat = recherche.client.score
+    c = recherche.contrat
+    contrat = ContratResolu(id=c.id if c else None, formule=c.formule if c else None,
+                            source=c.source if c else None, confiance=confiance_contrat)
+    if c:
+        preuves.append(Preuve(source="contrats_maintenance.csv", cle=c.id,
+                              valeur=f"{c.formule}, client {c.client_ref}, du {c.date_debut} "
+                                     f"au {c.date_fin or 'sans date de fin'}"
+                                     + (f", lié à la machine {machine.id}" if c.source == "machine" else "")))
+
+    if lecture.client_absent:
+        type_intervention = "client_absent"
+    elif visite:
+        type_intervention = visite.type
+    else:
+        type_intervention = lecture.type_visite or "depannage"
+
+    return Resolution(agence=technicien.agence, type_intervention=type_intervention, date=jour,
+                      priorite=visite.priorite if visite else "P2", client=client, machine=machine, pieces=pieces,
+                      contrat=contrat, preuves=preuves,
+                      candidats={"client": _en_dict(recherche.candidats_clients),
+                                 "machine": _en_dict(recherche.candidats_machines),
+                                 "pieces": [_en_dict(p.candidats) for p in recherche.pieces]})
+
+
+def retrouver(con, index: Index, lecture: Lecture, texte: str, technicien, jour: date, visite=None,
+              client_impose: Candidat | None = None, machine_imposee: Candidat | None = None,
+              pieces_imposees: dict[int, Candidat] | None = None) -> Resolution:
+    """Point d'entrée de la spec 03 : rechercher, puis remplir la Resolution lue par les décisions."""
+    recherche = rechercher(con, index, lecture, texte, technicien, jour, visite,
+                           client_impose, machine_imposee, pieces_imposees)
+    return vers_resolution(recherche, index, technicien, jour)

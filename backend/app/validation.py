@@ -13,11 +13,12 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from . import donnees
-from .comprendre import (MAX_QUESTIONS, Bon, CitationLue, Lecture, Question, comprendre, construire_questions,
+from .comprendre import (MAX_QUESTIONS, CitationLue, Lecture, Question, comprendre, construire_questions,
                          lire_reponse, questions_a_poser)
 from .config import reglages
-from .contrat_api import Decision
-from .retrouver import Candidat, Index, Recherche, libelle_client, libelle_machine, normaliser_nom, rechercher
+from .modeles import Bon, Decision, Resolution
+from .retrouver import (Candidat, Index, Recherche, libelle_client, libelle_machine, normaliser_nom, rechercher,
+                        vers_resolution)
 
 journal = logging.getLogger("dicte.validation")
 
@@ -59,12 +60,12 @@ def decision_erreur(type_: str, bon_id: str, erreur: Exception) -> Decision:
                                               "Un humain doit vérifier ce point.")
 
 
-def traiter(bon: Bon, recherche: Recherche | None, jour: date, trop_de_questions: bool = False) -> list[Decision]:
+def traiter(bon: Bon, resolution: Resolution | None, jour: date, trop_de_questions: bool = False) -> list[Decision]:
     """Appelle toutes les décisions du bon et fixe leur statut (VAL-1.1, VAL-1.2, VAL-1.4, CMP-2.4)."""
     sorties = []
     for type_, decider in DECISIONS:
         try:
-            resultat = decider(bon, recherche, jour)
+            resultat = decider(bon, resolution, jour)
             sorties += resultat if isinstance(resultat, list) else [resultat] if resultat else []
         except Exception as erreur:   # une décision ne doit jamais faire tomber les autres
             journal.exception("Décision « %s » en erreur sur %s", type_, bon.id)
@@ -207,7 +208,7 @@ def assembler_bon(bon_id: str, technicien, jour: date, texte: str, lecture: Lect
                texte=texte, client=client, machine=machine, pieces=pieces,
                duree_sur_site_min=lecture.duree_sur_site_min, resultat=lecture.resultat,
                contrat={"id": contrat.id if contrat else None, "formule": contrat.formule if contrat else None},
-               citations=lecture.citations)
+               citations=[c.model_dump() for c in lecture.citations])
 
 
 def recalculer(con, index: Index, dossier: Dossier) -> dict:
@@ -220,7 +221,8 @@ def recalculer(con, index: Index, dossier: Dossier) -> dict:
     toutes = construire_questions(recherche.candidats_clients, machines,
                                   [(p.lue, p.candidats) for p in recherche.pieces], machine_du_parc, dossier.lecture)
     toutes = [q for q in toutes if q.id not in dossier.repondues]     # on ne repose pas une question
-    decisions = traiter(bon, recherche, dossier.jour, trop_de_questions=len(toutes) > MAX_QUESTIONS)
+    resolution = vers_resolution(recherche, index, dossier.technicien, dossier.jour)   # ce que lisent les décisions
+    decisions = traiter(bon, resolution, dossier.jour, trop_de_questions=len(toutes) > MAX_QUESTIONS)
     dossier.bon, dossier.recherche, dossier.questions = bon, recherche, toutes
     registre.enregistrer(dossier, decisions)
     return {"bon": bon, "questions": questions_a_poser(toutes), "decisions": decisions}

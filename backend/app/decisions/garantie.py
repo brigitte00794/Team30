@@ -190,7 +190,8 @@ def decider_garantie(
     date_limite = date_bon + timedelta(days=DELAI_RECLAMATION_JOURS)
     sorties: list[Decision] = []
 
-    for idx, piece in enumerate(res.pieces, start=1):
+    posees = [p for p in res.pieces if not p.manquante]   # une pièce pas encore posée ne se réclame pas
+    for idx, piece in enumerate(posees, start=1):
         if not est_piece_eligible(piece, res.machine, date_bon):
             continue
         assert piece.ref is not None

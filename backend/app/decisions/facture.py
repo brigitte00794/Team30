@@ -173,6 +173,11 @@ def _dedoublonner_clauses(clauses: list[Clause]) -> list[Clause]:
     return resultat
 
 
+def _pieces_posees(res: Resolution) -> list:
+    """Seules les pièces posées se facturent ; une pièce manquante (à commander) relève de la spec 06."""
+    return [p for p in res.pieces if not p.manquante]
+
+
 def _elements_manquants(bon: Bon, res: Resolution, type_norm: str, total_cents: int) -> list[str]:
     """Liste en français ce qui empêche le passage automatique en `valide` (FAC-2.1, FAC-2.2)."""
     manquants: list[str] = []
@@ -183,7 +188,7 @@ def _elements_manquants(bon: Bon, res: Resolution, type_norm: str, total_cents: 
     if res.contrat.confiance < SEUIL_CONFIANCE:
         manquants.append("contrat à confirmer")
     if len(bon.pieces) > len(res.pieces) or any(
-        not p.ref or p.confiance < SEUIL_CONFIANCE for p in res.pieces
+        not p.ref or p.confiance < SEUIL_CONFIANCE for p in _pieces_posees(res)
     ):
         manquants.append("pièce à confirmer")
     if type_norm != "client_absent" and bon.duree_sur_site_min is None:
@@ -262,7 +267,7 @@ def decider_facture(bon: Bon, res: Resolution, jour: date) -> Decision:
         )
 
         offert_pieces = couverture["pieces"]
-        for piece in res.pieces:
+        for piece in _pieces_posees(res):
             clause_p = (
                 CLAUSES["piece_contrat_incluse"]
                 if offert_pieces
@@ -310,7 +315,7 @@ def decider_facture(bon: Bon, res: Resolution, jour: date) -> Decision:
         )
 
         offert_pieces = couverture["pieces"]
-        for piece in res.pieces:
+        for piece in _pieces_posees(res):
             lignes.append(
                 Ligne(
                     libelle=_libelle_piece(piece.libelle, piece.ref),

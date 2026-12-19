@@ -6,8 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app import config, donnees, llm, main, validation
-from backend.app.comprendre import Bon
-from backend.app.contrat_api import Decision
+from backend.app.modeles import Bon
+from backend.app.modeles import Decision
 from backend.app.retrouver import construire_index
 from backend.tests.test_llm import FauxClient
 

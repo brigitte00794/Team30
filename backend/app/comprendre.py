@@ -374,44 +374,4 @@ def lire_reponse(question: Question, valeur: str) -> ReponseLue:
                       citation=CitationLue(champ=question.id, extrait="choisi par le technicien"))
 
 
-
-# --- Le bon, tel que le front le reçoit (specs/CONTRAT-API.md) --------------------------------------
-
-class ClientBon(BaseModel):
-    ref: str | None
-    nom: str | None
-    confiance: float
-
-
-class MachineBon(BaseModel):
-    id: str | None
-    libelle: str | None
-    marque: str | None
-    confiance: float
-
-
-class PieceBon(BaseModel):
-    ref: str | None
-    libelle: str
-    quantite: int
-    confiance: float
-
-
-class ContratBon(BaseModel):
-    id: str | None
-    formule: Literal["Essentiel", "Confort", "Premium"] | None
-
-
-class Bon(BaseModel):
-    id: str
-    technicien: str
-    agence: Literal["Gennevilliers", "Vénissieux"]
-    date: str                      # ISO
-    texte: str
-    client: ClientBon
-    machine: MachineBon
-    pieces: list[PieceBon]
-    duree_sur_site_min: int | None
-    resultat: Resultat | None
-    contrat: ContratBon
-    citations: list[CitationLue]
+# Le bon tel que le front le reçoit (specs/CONTRAT-API.md) est modeles.Bon, partagé avec les décisions.

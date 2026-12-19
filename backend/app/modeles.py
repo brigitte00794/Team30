@@ -232,6 +232,7 @@ class PieceResolue(BaseModel):
     prix_achat_cents: Centimes = 0
     prix_vente_cents: Centimes = 0
     quantite: int = 1
+    manquante: bool = False   # « il me manquait le joint » : à commander, pas posée → ni facturée ni réclamée
     confiance: float = 0.0
 
 

@@ -141,7 +141,8 @@ def decider_piece(
         return None
 
     agence: Agence = res.agence or bon.agence
-    piece = res.pieces[0] if res.pieces else None
+    # La pièce qui manque (« il me manquait le joint ») ; sinon la première citée.
+    piece = next((p for p in res.pieces if p.manquante), res.pieces[0] if res.pieces else None)
     ref_piece = piece.ref if piece and piece.ref else None
     libelle_piece = (piece.libelle if piece else "") or ref_piece or "pièce à identifier"
     qte_requise = piece.quantite if piece else 1
