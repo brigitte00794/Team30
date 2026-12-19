@@ -12,13 +12,19 @@ from backend.app.modeles import (
     Clause,
     Decision,
     FormuleContrat,
+    Issue,
     Ligne,
     Preuve,
     Resolution,
+    StatutDecision,
 )
 
 DOC_GRILLE = "grille_tarifaire_2026.md"
 DOC_CONTRATS = "conditions_contrats_2026.md"
+
+SEUIL_CONFIANCE = 0.85
+PLAFOND_AUTO_CENTS = 150_000  # 1 500,00 € HT
+DELAI_COUPURE_JOURS = 42      # 6 semaines
 
 # Grille tarifaire 2026 hors contrat, en centimes HT (FAC-1.1, FAC-1.2, FAC-1.3, FAC-1.5).
 TARIFS: dict[Agence, dict[str, int]] = {
@@ -167,13 +173,55 @@ def _dedoublonner_clauses(clauses: list[Clause]) -> list[Clause]:
     return resultat
 
 
+def _elements_manquants(bon: Bon, res: Resolution, type_norm: str, total_cents: int) -> list[str]:
+    """Liste en français ce qui empêche le passage automatique en `valide` (FAC-2.1, FAC-2.2)."""
+    manquants: list[str] = []
+    if not res.client.ref or res.client.confiance < SEUIL_CONFIANCE:
+        manquants.append("client à confirmer")
+    if not res.machine.id or res.machine.confiance < SEUIL_CONFIANCE:
+        manquants.append("machine à confirmer")
+    if res.contrat.confiance < SEUIL_CONFIANCE:
+        manquants.append("contrat à confirmer")
+    if len(bon.pieces) > len(res.pieces) or any(
+        not p.ref or p.confiance < SEUIL_CONFIANCE for p in res.pieces
+    ):
+        manquants.append("pièce à confirmer")
+    if type_norm != "client_absent" and bon.duree_sur_site_min is None:
+        manquants.append("durée sur site manquante")
+    if total_cents >= PLAFOND_AUTO_CENTS:
+        manquants.append("montant ≥ 1 500,00 € HT à valider")
+    if type_norm == "installation":
+        manquants.append("installation couverte par devis dédié")
+    return manquants
+
+
+def _calculer_evite_contrat_cents(
+    lignes: list[Ligne],
+    type_norm: str,
+    formule: FormuleContrat | None,
+) -> int:
+    """Montant HT couvert par Confort/Premium qui aurait été facturé hors contrat (FAC-2.4)."""
+    if formule not in ("Confort", "Premium"):
+        return 0
+    evite = 0
+    for ligne in lignes:
+        if not ligne.offert or ligne.pu_cents <= 0:
+            continue
+        # Sur un retour, le déplacement n'est jamais facturé même hors contrat.
+        if type_norm == "retour" and "Déplacement retour" in ligne.libelle:
+            continue
+        evite += int(Fraction(ligne.quantite) * ligne.pu_cents)
+    return evite
+
+
 def decider_facture(bon: Bon, res: Resolution, jour: date) -> Decision:
-    """Calcule les lignes facturées ou offertes d'un bon d'intervention (fonction pure)."""
+    """Calcule la décision de facturation d'un bon d'intervention (fonction pure)."""
     agence: Agence = res.agence or bon.agence
     tarifs = TARIFS[agence]
     formule: FormuleContrat | None = res.contrat.formule if res.contrat else bon.contrat.formule
     couverture = COUVERTURE[formule]
     type_norm = _normaliser_type(res.type_intervention)
+    date_bon = res.date or date.fromisoformat(bon.date)
 
     lignes: list[Ligne] = []
     clauses_extra: list[Clause] = []
@@ -325,32 +373,70 @@ def decider_facture(bon: Bon, res: Resolution, jour: date) -> Decision:
         )
 
     total_cents = sum(l.total_cents for l in lignes)
-    clauses = _dedoublonner_clauses([l.clause for l in lignes] + clauses_extra)
-
     preuves: list[Preuve] = list(res.preuves)
     if res.contrat.id and formule:
         preuves.append(
             Preuve(source="contrats_maintenance.csv", cle=res.contrat.id, valeur=f"Formule {formule}")
         )
 
+    evite_cents = _calculer_evite_contrat_cents(lignes, type_norm, formule)
+    suffixe_evite = ""
+    if evite_cents > 0 and formule:
+        preuves.append(
+            Preuve(
+                source=DOC_CONTRATS,
+                cle="litige_evite_cents",
+                valeur=str(evite_cents),
+            )
+        )
+        suffixe_evite = f" Litige évité : {formater_euros(evite_cents)} couverts par le contrat {formule}."
+
     label_contrat = f"contrat {formule}" if formule else "hors contrat"
-    titre = (
-        f"Facturer {formater_euros(total_cents)}"
-        if total_cents > 0
-        else f"Ne rien facturer (0,00 € HT — {label_contrat})"
-    )
-    motif = f"Intervention ({type_norm}) à {agence} ({label_contrat}) : {formater_euros(total_cents)}."
+    ecart_jours = (jour - date_bon).days
+
+    if ecart_jours > DELAI_COUPURE_JOURS:
+        issue: Issue = "bloque"
+        statut: StatutDecision = "en_attente"
+        clauses_extra.append(CLAUSES["six_semaines"])
+        titre = "Facturation bloquée (délai de 6 semaines dépassé)"
+        motif = (
+            f"Rapport du {date_bon.isoformat()} vieux de {ecart_jours} jours (> 6 semaines) : "
+            f"ne jamais facturer selon la règle de coupure comptable."
+        )
+    else:
+        manquants = _elements_manquants(bon, res, type_norm, total_cents)
+        titre = (
+            f"Facturer {formater_euros(total_cents)}"
+            if total_cents > 0
+            else f"Ne rien facturer (0,00 € HT — {label_contrat})"
+        )
+        if manquants:
+            issue = "a_valider"
+            statut = "en_attente"
+            motif = (
+                f"Intervention ({type_norm}) à {agence} ({label_contrat}) estimée à "
+                f"{formater_euros(total_cents)} — à valider ({', '.join(manquants)}).{suffixe_evite}"
+            )
+        else:
+            issue = "valide"
+            statut = "auto"
+            motif = (
+                f"Intervention ({type_norm}) à {agence} ({label_contrat}) : "
+                f"{formater_euros(total_cents)}.{suffixe_evite}"
+            )
+
+    clauses = _dedoublonner_clauses([l.clause for l in lignes] + clauses_extra)
 
     return Decision(
         id=f"DEC-FAC-{bon.id}",
         bon_id=bon.id,
         type="facture",
-        issue="valide",
+        issue=issue,
         titre=titre,
         montant_cents=total_cents,
         lignes=lignes,
         motif=motif,
         clauses=clauses,
         preuves=preuves,
-        statut="auto",
+        statut=statut,
     )

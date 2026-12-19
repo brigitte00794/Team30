@@ -312,3 +312,104 @@ def test_p2_retour_jamais_deplacement_facture_et_autres_types():
         agence="Gennevilliers", type_intervention="client_absent", formule="Essentiel", duree_min=None
     )
     assert decider_facture(bon_abs_ct, res_abs_ct, jour).montant_cents == 0
+
+
+# --- Tâche 2.1 : Issues valide / a_valider / bloque (> 6 semaines) et litige évité ------------------
+
+
+def test_fac_2_1_et_2_2_issues_confiance_duree_et_plafond_1500_euros():
+    jour = date(2026, 12, 1)
+
+    # Cas nominal tout ≥ 0,85, durée connue, total < 1 500 € → valide / auto
+    bon_ok, res_ok = _construire_cas(duree_min=60, pieces_spec=[{"prix_vente_cents": 20000}])
+    dec_ok = decider_facture(bon_ok, res_ok, jour)
+    assert dec_ok.issue == "valide"
+    assert dec_ok.statut == "auto"
+
+    # Confiance client < 0,85 → a_valider avec mention du client
+    bon_cli, res_cli = _construire_cas(confiance_client=0.72)
+    dec_cli = decider_facture(bon_cli, res_cli, jour)
+    assert dec_cli.issue == "a_valider"
+    assert dec_cli.statut == "en_attente"
+    assert "client" in dec_cli.motif.lower()
+
+    # Confiance machine < 0,85 → a_valider avec mention de la machine
+    bon_mac, res_mac = _construire_cas(confiance_machine=0.60)
+    dec_mac = decider_facture(bon_mac, res_mac, jour)
+    assert dec_mac.issue == "a_valider"
+    assert "machine" in dec_mac.motif.lower()
+
+    # Confiance contrat < 0,85 (ex. repli contrat client sur bon papier lyonnais) → a_valider
+    bon_ct, res_ct = _construire_cas(formule="Confort", confiance_contrat=0.70)
+    dec_ct = decider_facture(bon_ct, res_ct, jour)
+    assert dec_ct.issue == "a_valider"
+    assert "contrat" in dec_ct.motif.lower()
+
+    # Confiance pièce < 0,85 → a_valider avec mention de la pièce
+    bon_p, res_p = _construire_cas(pieces_spec=[{"prix_vente_cents": 12000, "confiance": 0.70}])
+    dec_p = decider_facture(bon_p, res_p, jour)
+    assert dec_p.issue == "a_valider"
+    assert "pièce" in dec_p.motif.lower()
+
+    # Durée sur site inconnue → a_valider avec mention de la durée
+    bon_dur, res_dur = _construire_cas(duree_min=None)
+    dec_dur = decider_facture(bon_dur, res_dur, jour)
+    assert dec_dur.issue == "a_valider"
+    assert "durée" in dec_dur.motif.lower()
+
+    # Total ≥ 1 500,00 € HT (150 000 centimes) → a_valider
+    bon_cher, res_cher = _construire_cas(duree_min=60, pieces_spec=[{"prix_vente_cents": 140000}])
+    dec_cher = decider_facture(bon_cher, res_cher, jour)
+    assert dec_cher.montant_cents == 6900 + 8600 + 140000  # 155 500 >= 150 000
+    assert dec_cher.issue == "a_valider"
+    assert "1 500" in dec_cher.motif or "1500" in dec_cher.motif
+
+
+def test_fac_2_3_bloque_au_dela_de_six_semaines_avec_clause():
+    jour = date(2026, 12, 1)
+
+    # Exactement 42 jours (6 semaines) → encore facturable (valide)
+    bon_42, res_42 = _construire_cas(date_bon=date(2026, 10, 20), duree_min=45)
+    dec_42 = decider_facture(bon_42, res_42, jour)
+    assert dec_42.issue == "valide"
+
+    # 43 jours (> 6 semaines) → bloque, même si une confiance manque (bloque > a_valider)
+    bon_43, res_43 = _construire_cas(date_bon=date(2026, 10, 19), duree_min=45, confiance_machine=0.5)
+    dec_43 = decider_facture(bon_43, res_43, jour)
+    assert dec_43.issue == "bloque"
+    assert dec_43.statut == "en_attente"
+    assert any(
+        c.document == "conditions_contrats_2026.md"
+        and "a report that has not been invoiced six weeks after the service call is never invoiced" in c.texte
+        for c in dec_43.clauses
+    )
+
+
+def test_fac_2_4_signalement_litige_evite_confort_et_premium():
+    jour = date(2026, 12, 1)
+
+    # Client Premium : déplacement (69 €) + MO 1,5 h (129 €) + pièce (214,30 €) = 412,30 € évités
+    bon_prem, res_prem = _construire_cas(
+        agence="Vénissieux",
+        formule="Premium",
+        duree_min=80,
+        pieces_spec=[{"libelle": "Pompe", "prix_vente_cents": 21430}],
+    )
+    dec_prem = decider_facture(bon_prem, res_prem, jour)
+    assert dec_prem.montant_cents == 0
+    assert "litige évité" in dec_prem.motif.lower()
+    preuve_prem = next((p for p in dec_prem.preuves if p.cle == "litige_evite_cents"), None)
+    assert preuve_prem is not None and preuve_prem.valeur == "41230"
+
+    # Client Confort : déplacement (69 €) + MO 1,5 h (129 €) = 198,00 € évités (pièce facturée)
+    bon_conf, res_conf = _construire_cas(
+        agence="Vénissieux",
+        formule="Confort",
+        duree_min=80,
+        pieces_spec=[{"libelle": "Pompe", "prix_vente_cents": 21430}],
+    )
+    dec_conf = decider_facture(bon_conf, res_conf, jour)
+    assert dec_conf.montant_cents == 21430
+    assert "litige évité" in dec_conf.motif.lower()
+    preuve_conf = next((p for p in dec_conf.preuves if p.cle == "litige_evite_cents"), None)
+    assert preuve_conf is not None and preuve_conf.valeur == "19800"

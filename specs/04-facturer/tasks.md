@@ -8,7 +8,7 @@
   - Test : propriétés P1 et P2 + l'exemple à 412,30 €
   - _Exigences : FAC-1.2, FAC-1.3, FAC-1.4, FAC-1.5, FAC-1.6, FAC-1.7_
   - 35 min · S · P1
-- [ ] 2.1 Issues : valide / à valider (ce qui manque) / bloqué (six semaines), litige évité
+- [x] 2.1 Issues : valide / à valider (ce qui manque) / bloqué (six semaines), litige évité
   - _Exigences : FAC-2.1, FAC-2.2, FAC-2.3, FAC-2.4_
   - 15 min · S · P1
 - [ ] 2.2 Route `/api/regles` (règles + clauses, majoration non appliquée)
