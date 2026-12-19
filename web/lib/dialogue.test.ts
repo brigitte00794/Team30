@@ -38,3 +38,11 @@ test("les réponses courtes deviennent des phrases, le reste est refusé", () =>
 test("le récit garde les mots du technicien, sans le bonjour", () => {
   assert.equal(recit(["bonjour", "Chez Pizza Nino.", "j'ai changé la pompe", "C'est réparé."]), "Chez Pizza Nino. j'ai changé la pompe. C'est réparé.");
 });
+
+test("un client dicté sans majuscules n'est pas redemandé", () => {
+  const suite = " le lave-vaisselle est en panne il me manquait la pompe je dois repasser 45 minutes sur place";
+  for (const debut of ["Je suis à la maison des lilas centre 52", "je suis passé au petit de la mairie sud 43", "je viens du saigon bis 8"]) {
+    assert.deepEqual(manques(debut + suite, false), []);
+  }
+  assert.deepEqual(manques("je suis passé, j'ai réparé le four, ça marche, 1 heure", false), ["client"]);
+});

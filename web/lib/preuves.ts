@@ -3,7 +3,7 @@ import type { Clause, Ligne, Preuve } from "./types.ts";
 
 /** Une preuve du serveur en une phrase lisible. Rend null quand elle ne dit rien d'utile à un humain. */
 export function lirePreuve({ source, cle, valeur }: Preuve): string | null {
-  if (/^\s*[{[]/.test(valeur) || cle === "comparaison_formules_cents") return null; // donnée technique
+  if (/^\s*[{[]/.test(valeur) || source === "Modèle de message" || cle === "comparaison_formules_cents") return null; // donnée technique
   const stock = valeur.match(/^camion=(\d+), Gennevilliers=(\d+), Vénissieux=(\d+), seuil=(\d+)$/);
   if (stock) {
     const [camion, gennevilliers, venissieux, seuil] = stock.slice(1).map(Number);

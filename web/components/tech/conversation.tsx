@@ -1,15 +1,17 @@
 "use client";
 
-import { ArrowUp, CalendarDays, Keyboard, LoaderCircle, MapPin, Mic, Square } from "lucide-react";
+import { ArrowUp, CalendarDays, CircleHelp, Keyboard, LoaderCircle, MapPin, Mic, Square } from "lucide-react";
 import Link from "next/link";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useEffectEvent, useRef, useState } from "react";
 import { CarteDecision } from "@/components/carte-decision";
+import { GarantieTrouvee } from "@/components/tech/garantie-trouvee";
 import { Question } from "@/components/question";
+import { Guide } from "@/components/tech/guide";
 import { Compris } from "@/components/tech/compris";
 import { TexteCite } from "@/components/texte-cite";
 import { annulerBon, AUJOURDHUI, envoyerBon, repondre } from "@/lib/api";
 import { type Champ, manques, phraseReponse, QUESTIONS, recit } from "@/lib/dialogue";
-import { EXEMPLES } from "@/lib/exemples";
+import { auteurDeLExemple, CAS_GARANTIE, EXEMPLES } from "@/lib/exemples";
 import { jourCourt, trierDecisions } from "@/lib/format";
 import type { Question as TypeQuestion, ReponseBon, Technicien, Visite } from "@/lib/types";
 import { nomMachine } from "@/lib/preuves";
@@ -32,13 +34,20 @@ export function Conversation({
   technicien,
   visite,
   onJournee,
+  onCas,
+  bonRejoue,
 }: {
   technicien: Technicien;
   visite: Visite | null;
   onJournee: () => void;
+  /** Ouvre le cas de la garantie oubliée. */
+  onCas?: () => void;
+  /** Un bon passé, envoyé dès l'ouverture. */
+  bonRejoue?: string;
 }) {
   const [texte, setTexte] = useState("");
   const [ecrire, setEcrire] = useState(false);
+  const [aide, setAide] = useState(false);
   const [envoi, setEnvoi] = useState<Envoi | null>(null);
   const [reponse, setReponse] = useState<ReponseBon | null>(null);
   const [repondues, setRepondues] = useState<{ question: string; reponse: string }[]>([]);
@@ -126,7 +135,7 @@ export function Conversation({
     setTexte("");
   }
 
-  async function envoyer(brut: string) {
+  async function envoyer(brut: string, auteur = technicien.id) {
     const t = transcrire(brut.trim());
     if (!t || occupe) return;
     if (dictee.ecoute) dictee.arreter();
@@ -143,7 +152,7 @@ export function Conversation({
     setRepondues([]);
     setEnvoi({ texte: t, secondes: ms === null ? null : Math.max(1, Math.round(ms / 1000)) });
     try {
-      setReponse(await envoyerBon(technicien.id, t, visite?.planif_id));
+      setReponse(await envoyerBon(auteur, t, visite?.planif_id));
       setTexte("");
       setEcrire(false);
     } catch (e) {
@@ -153,6 +162,17 @@ export function Conversation({
       setOccupe(false);
     }
   }
+
+  const rejoue = useRef(false);
+  const rejouer = useEffectEvent(() => {
+    if (!bonRejoue || rejoue.current) return;
+    rejoue.current = true;
+    void envoyer(bonRejoue);
+  });
+  useEffect(() => {
+    const t = setTimeout(rejouer, 0);
+    return () => clearTimeout(t);
+  }, []);
 
   async function repondreA(q: TypeQuestion, valeur: string, libelle: string) {
     if (!reponse || occupe) return;
@@ -239,6 +259,12 @@ export function Conversation({
             {jourCourt(AUJOURDHUI)} · {nomCourt(technicien.nom)}
           </p>
         </div>
+        <div className="flex shrink-0 items-center gap-2">
+        {!envoi && messages.length === 0 && (
+          <button type="button" onClick={() => setAide(true)} aria-label="Revoir le guide" className="grid size-12 place-items-center rounded-full border border-trait bg-carte">
+            <CircleHelp className="size-6" aria-hidden />
+          </button>
+        )}
         <button
           type="button"
           onClick={onJournee}
@@ -247,6 +273,7 @@ export function Conversation({
           <CalendarDays className="size-5" aria-hidden />
           Ma journée
         </button>
+        </div>
       </header>
 
       <div className="mx-4 mt-3 flex items-center gap-3 rounded-carte border border-trait bg-carte px-4 py-3">
@@ -257,7 +284,7 @@ export function Conversation({
         </div>
       </div>
 
-      <main aria-live="polite" className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-6 pt-4">
+      <main aria-live="polite" className="relative min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-6 pt-4">
         {messages.length > 0 && (
           <div className="space-y-2">
             {messages.map((m, i) =>
@@ -289,15 +316,24 @@ export function Conversation({
               </p>
             </div>
             {visite === null && (
-              <div ref={blocExemples} className="scroll-mt-4">
-                <h2 className="text-[15px] font-semibold">Pas de micro ? Touchez un exemple :</h2>
+              <div ref={blocExemples} data-guide="exemples" className="scroll-mt-4">
+                <h2 className="text-[15px] font-semibold">Pour essayer, touchez un exemple :</h2>
                 <ul className="mt-2 space-y-2">
+                  {onCas && (
+                    <li>
+                      <button type="button" disabled={occupe} onClick={onCas} className="w-full rounded-carte border-2 border-accent bg-carte p-4 text-left text-[15px] leading-snug">
+                        <span className="block font-semibold">{CAS_GARANTIE.titre}</span>
+                        <span data-langue className="mt-1 block text-gris">« {CAS_GARANTIE.texte} »</span>
+                        <span className="mt-1 block text-sm text-gris">{CAS_GARANTIE.note}</span>
+                      </button>
+                    </li>
+                  )}
                   {EXEMPLES.map((x) => (
                     <li key={x.texte}>
                       <button
                         type="button"
                         disabled={occupe}
-                        onClick={() => envoyer(x.texte)}
+                        onClick={() => envoyer(x.texte, auteurDeLExemple(x, technicien))}
                         className="w-full rounded-carte border border-trait bg-carte p-4 text-left text-[15px] leading-snug"
                       >
                         <span className="block font-semibold">{x.titre}</span>
@@ -341,6 +377,8 @@ export function Conversation({
             {/* Tant qu'on ne sait pas chez qui, sur quoi ou avec quelle pièce, on ne montre aucune décision. */}
             {bloquantes.length === 0 && (
               <>
+                <GarantieTrouvee decisions={reponse.decisions} />
+                {bonRejoue && <p className="text-sm text-gris">{CAS_GARANTIE.note}</p>}
                 <Compris key={reponse.bon.id} bon={reponse.bon} aValider={reponse.decisions.some((d) => d.statut === "en_attente")} occupe={occupe} onCorriger={corriger} />
                 {reponse.bon.texte_en && (
                   <p lang="en" data-langue className="text-[15px] italic text-gris">
@@ -374,7 +412,9 @@ export function Conversation({
         )}
       </main>
 
-      <footer className="border-t border-trait bg-papier px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
+      {!bonRejoue && !envoi && messages.length === 0 && <Guide ouvert={aide} onFermer={() => setAide(false)} />}
+
+      <footer data-guide-pied className="border-t border-trait bg-papier px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
         {message && (
           <p role="alert" className="mb-2 text-[15px] font-medium text-bloque">
             {message}
@@ -397,74 +437,59 @@ export function Conversation({
             }}
           >
             {(ecrire || texte) && (
-              <div className="mb-3 flex items-end gap-2">
-                <label className="min-w-0 flex-1">
-                  <span className="sr-only">Votre bon</span>
-                  <textarea
-                    ref={champ}
-                    value={texte}
-                    onChange={(e) => setTexte(e.target.value)}
-                    readOnly={dictee.ecoute || occupe}
-                    rows={1}
-                    maxLength={2000}
-                    placeholder={dictee.ecoute ? "Je vous écoute…" : "Écrivez votre bon"}
-                    className="block min-h-12 w-full resize-none rounded-carte border border-gris bg-carte px-3 py-2.5 text-[17px] leading-snug placeholder:text-gris"
-                  />
-                </label>
-                <button
-                  type="submit"
-                  disabled={occupe || !texte.trim()}
-                  aria-label="Envoyer le bon"
-                  className="grid size-12 shrink-0 place-items-center rounded-full bg-encre text-papier disabled:opacity-30"
-                >
-                  <ArrowUp className="size-6" aria-hidden />
-                </button>
-              </div>
+              <label className="mb-3 block">
+                <span className="sr-only">Votre bon</span>
+                <textarea
+                  ref={champ}
+                  value={texte}
+                  onChange={(e) => setTexte(e.target.value)}
+                  readOnly={dictee.ecoute || occupe}
+                  rows={1}
+                  maxLength={2000}
+                  placeholder={dictee.ecoute ? "Je vous écoute…" : "Écrivez votre bon"}
+                  className="block min-h-12 w-full resize-none rounded-carte border border-gris bg-carte px-3 py-2.5 text-[17px] leading-snug placeholder:text-gris"
+                />
+              </label>
             )}
-            <div className="flex items-center justify-between">
-              <button
-                type="button"
-                onClick={ouvrirEcriture}
-                className={`min-h-12 min-w-[88px] text-left text-[15px] font-semibold ${dictee.disponible ? "" : "invisible"}`}
-              >
-                Écrire
+            {texte.trim() && !dictee.ecoute && (
+              <button type="submit" disabled={occupe} aria-label="Envoyer le bon" className="mb-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-carte bg-encre text-[19px] font-semibold text-papier disabled:opacity-40">
+                <ArrowUp className="size-6" aria-hidden />
+                Envoyer
               </button>
-              {dictee.disponible ? (
+            )}
+            <div className="flex gap-3">
+              {dictee.disponible && (
                 <button
                   type="button"
+                  data-guide="parler"
                   onClick={basculerMicro}
                   disabled={occupe}
                   aria-pressed={dictee.ecoute}
-                  aria-label={dictee.ecoute ? "Arrêter la dictée" : "Dicter mon bon"}
-                  className={`grid size-[76px] place-items-center rounded-full bg-accent text-carte shadow-carte disabled:opacity-40 ${dictee.ecoute ? "ecoute" : ""}`}
+                  className={`flex min-h-[72px] flex-1 items-center justify-center gap-2.5 rounded-carte bg-accent text-[20px] font-semibold text-carte disabled:opacity-40 ${dictee.ecoute ? "ecoute" : ""}`}
                 >
-                  {dictee.ecoute ? <Square className="size-7 fill-current" aria-hidden /> : <Mic className="size-8" aria-hidden />}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={ouvrirEcriture}
-                  aria-label="Écrire mon bon"
-                  className="grid size-[76px] place-items-center rounded-full bg-encre text-papier"
-                >
-                  <Keyboard className="size-8" aria-hidden />
+                  {dictee.ecoute ? <Square className="size-6 fill-current" aria-hidden /> : <Mic className="size-7" aria-hidden />}
+                  {dictee.ecoute ? "J'ai fini" : "Parler"}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => blocExemples.current?.scrollIntoView({ block: "start", behavior: "smooth" })}
-                disabled={envoi !== null || messages.length > 0 || visite !== null}
-                className="min-h-12 min-w-[88px] text-right text-[15px] font-semibold disabled:invisible"
-              >
-                Exemples
-              </button>
+              {!dictee.ecoute && (
+                <button
+                  type="button"
+                  data-guide="ecrire"
+                  onClick={ouvrirEcriture}
+                  disabled={occupe}
+                  className="flex min-h-[72px] flex-1 items-center justify-center gap-2.5 rounded-carte border-2 border-encre bg-carte text-[20px] font-semibold disabled:opacity-40"
+                >
+                  <Keyboard className="size-7" aria-hidden />
+                  Écrire
+                </button>
+              )}
             </div>
-            <p className="mt-1.5 text-center text-sm text-gris" aria-live="polite">
+            <p className="mt-2 text-center text-sm text-gris" aria-live="polite">
               {dictee.ecoute
-                ? "Je vous écoute… touchez pour finir"
+                ? "Je vous écoute. Touchez « J'ai fini » à la fin."
                 : dictee.disponible
-                  ? "Touchez le micro et parlez"
-                  : "Pas de dictée sur ce navigateur : écrivez votre bon"}
+                  ? "Parlez ou écrivez : le résultat est le même."
+                  : "Pas de dictée sur ce navigateur : écrivez votre bon."}
             </p>
             {!dictee.ecoute && (
               <p className="mt-1 text-center text-xs text-gris">

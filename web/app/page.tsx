@@ -1,5 +1,6 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
+import { AccueilGaranties } from "@/components/accueil-garanties";
 
 // Passez "pret" à true quand l'écran existe.
 const PORTES = [
@@ -17,7 +18,9 @@ export default function Accueil() {
         Le technicien dit ce qu&apos;il a fait. Dicte prépare la facture, la garantie et la suite.
       </p>
 
-      <nav aria-label="Écrans" className="mt-12">
+      <AccueilGaranties />
+
+      <nav aria-label="Écrans" className="mt-10">
         <ul className="border-t border-encre">
           {PORTES.map(({ href, nom, role, pret }) => {
             const contenu = (

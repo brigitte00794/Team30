@@ -91,6 +91,7 @@ export interface ColonneDirection { titre: string; principal: Chiffre; phrase: s
 export interface Direction {
   date_donnees: string;
   colonnes: ColonneDirection[];
+  garanties?: { nb_lignes: number; montant_cents: number };
   lot_controle: { indicateur: string; bons: number; exacts_pct: number | null; mode: "modele" | "regles" };
 }
 export interface DetailsIndicateur {

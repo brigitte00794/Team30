@@ -13,6 +13,7 @@ test("les décisions du serveur se lisent en anglais", () => {
   assert.equal(en("Garantie Glacéo réclamable (248,44 € HT, limite 2027-01-30) — à compléter : photo de la plaque manquante."), "Glacéo warranty can be claimed (€248.44 excl. VAT, deadline 2027-01-30). To complete: photo of the nameplate missing.");
   assert.equal(en("Équipement à 16,8 t éq. CO₂ (12 kg R449A, seuil 12 mois, aucun contrôle enregistré) : contrôle obligatoire dû, à proposer hors contrat à 135,00 € HT."), "16.8 t CO₂ eq. (12 kg R449A, every 12 months, no check on record): mandatory leak check due, to offer at €135.00 excl. VAT.");
   assert.equal(en("Pièce POMPE-INO-100 : à commander"), "Part POMPE-INO-100: to order");
+  assert.equal(enAnglais("« Pièce POMPE-INO-100 : à commander » approuvée."), "“Part POMPE-INO-100: to order” approved.");
   assert.equal(en("Main-d'œuvre (1,5 h)"), "Labour (1.5 h)");
 });
 
