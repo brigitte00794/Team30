@@ -3,6 +3,7 @@ import time
 
 from fastapi.testclient import TestClient
 
+from backend.app import main
 from backend.app.main import app
 
 
@@ -16,3 +17,4 @@ def test_les_donnees_finissent_chargees_en_moins_de_60_s():
                 break
             time.sleep(0.2)
         assert client.get("/api/health").json()["donnees_chargees"] is True
+        assert main.etat["index"] is not None and len(main.etat["index"].clients) == 5381

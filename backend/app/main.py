@@ -13,7 +13,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 
-from . import donnees, llm
+from . import donnees, llm, retrouver
 from .config import reglages
 
 journal = logging.getLogger("dicte")
@@ -23,13 +23,14 @@ RACINE = Path(__file__).resolve().parents[2]       # racine du dépôt
 DOSSIER_FRONT = RACINE / "frontend" / "dist"        # sortie de « npm run build »
 
 # État partagé du service : la connexion DuckDB arrive quand le chargement est fini.
-etat = {"donnees_chargees": False, "con": None}
+etat = {"donnees_chargees": False, "con": None, "index": None}
 
 
 def _charger_en_fond() -> None:
     """Charge data/ sans bloquer le démarrage : /api/health répond pendant ce temps (SOC-3.1)."""
     try:
         etat["con"] = donnees.charger()
+        etat["index"] = retrouver.construire_index(etat["con"])   # recherche clients / machines (spec 03)
         etat["donnees_chargees"] = True
         journal.info("Données chargées")
     except Exception:  # on journalise, le service reste en ligne et l'indique dans /api/health

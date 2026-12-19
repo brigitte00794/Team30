@@ -1,6 +1,6 @@
 # Tâches — 03 Retrouver
 
-- [ ] 1.1 Index de recherche des clients (normalisation) et des machines au démarrage
+- [x] 1.1 Index de recherche des clients (normalisation) et des machines au démarrage
   - _Exigences : RES-2.1, RES-2.2_
   - 20 min · S · P1
 - [ ] 1.2 `retrouver()` : planning d'abord, puis agence, puis tous ; top 3 avec scores ; seuils → question
