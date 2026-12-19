@@ -263,3 +263,14 @@ def visites(con, matricule: str, jour: date) -> list[Visite]:
         [matricule, jour],
     ).fetchall()
     return [Visite(*l) for l in lignes]
+
+
+def visite(con, planif_id: str) -> Visite | None:
+    """Une visite planifiée par son identifiant (PLAN-2026-…)."""
+    ligne = con.execute(
+        """SELECT planif_id, creneau_prevu, client_nom, client_ref, equipement_id, type, priorite, statut,
+                  nullif(trim(piece_attendue), '')
+           FROM interventions_planifiees WHERE planif_id = ?""",
+        [planif_id],
+    ).fetchone()
+    return Visite(*ligne) if ligne else None

@@ -149,6 +149,12 @@ RETOUR = r"repasser|je repasse|revisite|revenir|retour [àa] planifier"
 CLIENT_ABSENT = r"client absent|personne sur place|porte close"
 TYPES_VISITE = [("controle_etancheite", r"contr[ôo]le d['’][ée]tanch[ée]it[ée]"),
                 ("preventive", r"visite pr[ée]ventive|entretien annuel")]
+# Machine dite : « la chambre froide de la cave », « la plonge »… (le rapprochement avec le parc est en spec 03).
+MOTS_MACHINES = (r"chambres? froides?|\bCF\b|plonge|lave-vaisselle|lave vaisselle|lave-verres?|machine [àa] gla(?:ce|[çc]ons)"
+                 r"|vitrines?|armoires?|frigo|saladettes?|tables? r[ée]frig[ée]r[ée]es?|groupe|hottes?|\bfours?\b"
+                 r"|fourneau|piano|cellules?")
+MACHINE_DITE = re.compile(rf"(?:\b(?:le|la|les|du|une?)\s+|\bl['’])?(?:{MOTS_MACHINES})[^,.;:!?]*", re.I)
+FIN_MENTION_MACHINE = re.compile(r"\s+(?:ne|n['’]|qui|est|sur|a été|avait|fuit|fait)\b.*$", re.I)
 FLUIDES = {"404A": "R404A", "134A": "R134a", "452A": "R452A", "449A": "R449A", "290": "R290", "744": "R744",
            "22": "R22", "410A": "R410A", "407C": "R407C", "507A": "R507A"}
 
@@ -249,6 +255,9 @@ def lire_par_regles(texte: str) -> Lecture:
         retenir("retour_prevu", True, m.group(0))
     if m := _chercher(CLIENT_ABSENT, texte):
         retenir("client_absent", True, m.group(0))
+    if m := MACHINE_DITE.search(texte):
+        mention = FIN_MENTION_MACHINE.sub("", m.group(0)).strip()
+        retenir("machine_mention", mention, mention)
     for type_visite, motif in TYPES_VISITE:
         if m := _chercher(motif, texte):
             retenir("type_visite", type_visite, m.group(0))
