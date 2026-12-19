@@ -8,7 +8,7 @@ import importlib
 import logging
 import threading
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 
 from . import donnees
 from .comprendre import (MAX_QUESTIONS, Bon, CitationLue, Lecture, Question, comprendre, construire_questions,
@@ -108,12 +108,35 @@ class Dossier:
     decisions: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class Entree:
+    """Une ligne du journal (VAL-2.3). Figée : une fois écrite, elle ne change plus."""
+    quand: str                 # heure réelle du serveur (exploitation, pas logique métier)
+    qui: str                   # matricule du technicien, ou « bureau » (pas de connexion en démo, SOC-1.3)
+    action: str                # creer_bon, repondre, approuver, refuser, corriger
+    cible: str                 # bon ou décision
+    avant: dict | None
+    apres: dict | None
+    detail: object = None      # motif du refus, champs corrigés, réponse donnée
+
+
 class Registre:
     def __init__(self) -> None:
         self.bons: dict[str, Dossier] = {}
         self.decisions: dict[str, Decision] = {}
+        self._journal: list[Entree] = []     # ajout seul : aucune méthode ne retire ni ne remplace une entrée
         self._compteur = 0
         self._verrou = threading.Lock()
+
+    @property
+    def journal(self) -> tuple[Entree, ...]:
+        """Lecture seule : une copie figée du journal."""
+        return tuple(self._journal)
+
+    def noter(self, qui: str, action: str, cible: str, avant: dict | None, apres: dict | None, detail=None) -> None:
+        entree = Entree(datetime.now().isoformat(timespec="seconds"), qui, action, cible, avant, apres, detail)
+        with self._verrou:
+            self._journal.append(entree)
 
     def nouvel_id(self) -> str:
         with self._verrou:
@@ -135,6 +158,15 @@ class Registre:
 
 
 registre = Registre()
+
+
+def _etat_decision(d: Decision) -> dict:
+    return {"statut": d.statut, "issue": d.issue, "montant_cents": d.montant_cents}
+
+
+def _etat_bon(bon: Bon) -> dict:
+    return {"client": bon.client.ref, "machine": bon.machine.id, "pieces": [p.ref for p in bon.pieces],
+            "duree_sur_site_min": bon.duree_sur_site_min}
 
 
 # --- Un bon, de bout en bout ------------------------------------------------------------------------
@@ -205,7 +237,11 @@ def traiter_bon(con, index: Index, technicien_cle: str, texte: str, planif_id: s
         jour = donnees.date_prevue(con, planif_id)
     dossier = Dossier(id=registre.nouvel_id(), technicien=technicien, jour=jour, texte=texte,
                       lecture=comprendre(texte), visite=visite)
-    return recalculer(con, index, dossier)
+    reponse = recalculer(con, index, dossier)
+    registre.noter(technicien.matricule, "creer_bon", dossier.id, None,
+                   {**_etat_bon(reponse["bon"]), "decisions": len(reponse["decisions"]),
+                    "questions": [q.id for q in reponse["questions"]]})
+    return reponse
 
 
 def _ajouter_citation(lecture: Lecture, *citations: CitationLue) -> Lecture:
@@ -239,7 +275,11 @@ def repondre(con, index: Index, bon_id: str, question_id: str, valeur: str) -> d
     elif reponse.ref:
         dossier.lecture = _ajouter_citation(dossier.lecture, reponse.citation)
     dossier.repondues.add(question_id)
-    return recalculer(con, index, dossier)
+    avant = _etat_bon(dossier.bon)
+    sortie = recalculer(con, index, dossier)
+    registre.noter(dossier.technicien.matricule, "repondre", bon_id, avant, _etat_bon(sortie["bon"]),
+                   {question_id: valeur})
+    return sortie
 
 
 # --- La file et les actions du bureau (VAL-2) -------------------------------------------------------
@@ -307,21 +347,30 @@ def agir(con, index: Index, decision_id: str, action: str, champs: dict | None =
         # Une décision bloquée ne s'approuve pas (VAL-1.3) : seule une correction qui lève le blocage la recalcule.
         if decision.issue == "bloque":
             raise Interdit(f"Décision bloquée : {decision.motif}")
-        return registre.remplacer(decision.model_copy(update={"statut": "approuvee"}))
+        apres = registre.remplacer(decision.model_copy(update={"statut": "approuvee"}))
+        registre.noter("bureau", "approuver", decision_id, _etat_decision(decision), _etat_decision(apres))
+        return apres
     if action == "refuser":
         if not motif or not motif.strip():
             raise ValueError("Un refus doit dire pourquoi (motif)")
-        return registre.remplacer(decision.model_copy(
+        apres = registre.remplacer(decision.model_copy(
             update={"statut": "refusee", "motif": f"{decision.motif} — Refusée : {motif.strip()}"}))
+        registre.noter("bureau", "refuser", decision_id, _etat_decision(decision), _etat_decision(apres), motif.strip())
+        return apres
     if action == "corriger":
         dossier = registre.bons[decision.bon_id]
+        avant = {"bon": _etat_bon(dossier.bon), "decision": _etat_decision(decision)}
         _corriger(con, index, dossier, champs or {})
         nouvelles = recalculer(con, index, dossier)["decisions"]
         meme_type = next((d for d in nouvelles if d.type == decision.type), None)
         if meme_type is None:
-            return decision.model_copy(update={"statut": "corrigee",
-                                               "motif": f"{decision.motif} — Ne s'applique plus après correction."})
-        if meme_type.issue == "bloque":
-            return meme_type
-        return registre.remplacer(meme_type.model_copy(update={"statut": "corrigee"}))
+            apres = decision.model_copy(update={"statut": "corrigee",
+                                                "motif": f"{decision.motif} — Ne s'applique plus après correction."})
+        elif meme_type.issue == "bloque":
+            apres = meme_type
+        else:
+            apres = registre.remplacer(meme_type.model_copy(update={"statut": "corrigee"}))
+        registre.noter("bureau", "corriger", decision_id, avant,
+                       {"bon": _etat_bon(dossier.bon), "decision": _etat_decision(apres)}, champs)
+        return apres
     raise ValueError("Action inconnue : approuver, refuser ou corriger")
