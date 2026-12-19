@@ -1,6 +1,6 @@
 # Tâches — 07 Fluides
 
-- [ ] 1.1 `teq_co2`, `periode_mois`, décision planifier / proposer
+- [x] 1.1 `teq_co2`, `periode_mois`, décision planifier / proposer
   - Test : propriétés P1, P2
   - _Exigences : FLU-1.1, FLU-1.2, FLU-1.3_
   - 20 min · S · P2
