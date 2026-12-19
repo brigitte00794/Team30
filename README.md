@@ -80,7 +80,7 @@ We did not only test our own sentences. We drew **50 real Lyon paper slips** at 
 
 **The 10 gaps, honestly.** 5 of them go to a person before anything is invoiced. The other 5 would have passed on their own: that is the next thing to fix. Some gaps come from the real invoice, not from Dicte. On slip `LY25-0119` the technician wrote that he changed the steam generator of an oven (`GENVA-VUL-107`), yet Brévane invoiced €86. Dicte prices the visit with the part: €596.15.
 
-All 50 slips, with their text, the real invoice and Dicte's amount, are online: [`/api/direction/lot_controle/details?taille=50`](https://api-production-9f38c806.up.railway.app/api/direction/lot_controle/details?taille=50). Summary: [`/api/direction`](https://api-production-9f38c806.up.railway.app/api/direction), field `lot_controle`. Code: `lot_de_controle()` in [`mesure.py`](./backend/app/mesure.py).
+**See it in the app: [team30-alpha.vercel.app/preuve](https://team30-alpha.vercel.app/preuve)** (tap **EN**). The page recomputes every figure from the server's answer. Raw data: [`/api/direction/lot_controle/details?taille=50`](https://api-production-9f38c806.up.railway.app/api/direction/lot_controle/details?taille=50). Summary: [`/api/direction`](https://api-production-9f38c806.up.railway.app/api/direction), field `lot_controle`. Code: `lot_de_controle()` in [`mesure.py`](./backend/app/mesure.py).
 
 ---
 
